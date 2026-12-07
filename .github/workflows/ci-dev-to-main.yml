@@ -66,7 +66,7 @@ jobs:
               --base main \
               --head dev \
               --title "Release: merge dev into main" \
-              --body "Pull Request créée automatiquement après validation complète de la CI (`tsc --noEmit`, `verify:parser`, `next build`).")
+              --body 'Pull Request créée automatiquement après validation complète de la CI (`tsc --noEmit`, `verify:parser`, `next build`).')
             PR_NUMBER=$(gh pr list --base main --head dev --state open --json number --jq '.[0].number')
             echo "PR créée: $PR_URL (#$PR_NUMBER)"
           else
