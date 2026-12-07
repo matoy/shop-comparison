@@ -235,6 +235,33 @@ function buildAmazonZipFixture(): Uint8Array {
   });
 }
 
+function buildAmazon2026ZipFixture(): Uint8Array {
+  const orderHistoryCsv = [
+    "ASIN,Billing Address,Carrier Name & Tracking Number,Currency,Department,Gift Message,Gift Recipient Contact,Gift Sender Name,Item Serial Number,Order Date,Order ID,Order Status,Original Quantity,Payment Method Type,Product Condition,Product Name,Purchase Order Number,Ship Date,Shipment Item Subtotal,Shipment Item Subtotal Tax,Shipment Status,Shipping Address,Shipping Charge,Total Amount,Total Discounts,Unit Price,Unit Price Tax,Website",
+    '"B08TEST2026","10 Rue Demo","TRACK1","EUR","Grocery","Not Applicable","Not Applicable","Not Applicable","Not Available","2026-11-28T14:12:33Z","406-1111111-2222222","Closed","2","Visa - 9876","New","Café Moulu Bio Lot de 2 x 250g","Not Applicable","2026-11-29T09:00:00Z","20.00","1.10","Shipped","10 Rue Demo","0","19.90","\'-0.5\'","9.90","0.55","Amazon.fr"',
+    '"B08RETREQ1","10 Rue Demo","TRACK2","EUR","Electronics","Not Applicable","Not Applicable","Not Applicable","Not Available","2026-11-27T10:00:00Z","406-3333333-4444444","Closed","1","Gift Certificate/Card","New","Câble USB-C Retourné via Return Requests","Not Applicable","2026-11-28T09:00:00Z","12.00","2.40","Shipped","10 Rue Demo","0","14.40","0","12.00","2.40","Amazon.fr"',
+    '"B08REFUND2","10 Rue Demo","TRACK3","EUR","Home","Not Applicable","Not Applicable","Not Applicable","Not Available","2026-11-26T10:00:00Z","406-5555555-6666666","Closed","1","Visa - 9876","New","Lampe Retournée via Refund Details","Not Applicable","2026-11-27T09:00:00Z","9.40","1.88","Shipped","10 Rue Demo","0","11.28","0","9.40","1.88","Amazon.fr"',
+    '"B08CANC2026","10 Rue Demo","Not Available","EUR","Home","Not Applicable","Not Applicable","Not Applicable","Not Available","2026-11-25T10:00:00Z","406-7777777-8888888","Cancelled","1","Visa - 9876","New","Commande Annulée","Not Applicable","Not Available","","","Not Available","10 Rue Demo","0","0","0","15.00","0","Amazon.fr"',
+  ].join("\n");
+
+  const returnRequestsCsv = [
+    "ASIN,Order ID,Product Name,Return Reason Code,Return Shipping Method",
+    '"B08RETREQ1","406-3333333-4444444","Câble USB-C Retourné via Return Requests","CR-UNWANTED_ITEM","Not Applicable"',
+  ].join("\n");
+
+  const refundDetailsCsv = [
+    "Creation Date,Currency,Direct Debit Refund Amount,Disbursement Type,Order ID,Payment Status,Quantity,Refund Amount,Refund Date,Reversal Amount State,Reversal Reason,Reversal Status,Website",
+    '"2026-11-28T17:00:00Z","EUR","0","Refund","406-5555555-6666666","Paid","1","11.28","2026-11-28T19:00:00Z","Final","Customer return","Completed","Amazon.fr"',
+  ].join("\n");
+
+  return zipSync({
+    "Your Amazon Orders/Order History.csv": strToU8(orderHistoryCsv),
+    "Your Amazon Orders/Digital Content Orders.csv": strToU8("Order ID,Product Name\nD01-1,Prime"),
+    "Your Returns & Refunds/Return Requests.csv": strToU8(returnRequestsCsv),
+    "Your Returns & Refunds/Refund Details.csv": strToU8(refundDetailsCsv),
+  });
+}
+
 function buildAmazonPdfFixture(): ExtractedPdfDocument {
   const items: PdfTextItem[] = [
     { str: "Facture", x: 516, y: 802, width: 40 },
@@ -437,6 +464,41 @@ async function main() {
   assert.equal(volvicAmz.volumeL, 9);
   assert.equal(volvicAmz.unitType, "L");
   console.log("  OK Amazon GDPR ZIP/CSV parser verified");
+
+  console.log("2a. Testing 2026 Amazon Privacy Central Your Orders.zip layout...");
+  const zip2026Buffer = Buffer.from(buildAmazon2026ZipFixture());
+  const amz2026 = parseAmazonGdprFiles([
+    { name: "Your Orders.zip", buffer: zip2026Buffer },
+  ]);
+  assert.equal(amz2026.stats.cancelledExcludedCount, 1);
+  assert.equal(amz2026.stats.returnedItemsExcludedCount, 2);
+  assert.equal(amz2026.receipts.length, 1);
+  assert.equal(amz2026.receipts[0].ticketKey, "406-1111111-2222222");
+  assert.equal(amz2026.receipts[0].totalPaid, 19.9);
+  assert.equal(amz2026.receipts[0].totalImmediateDiscount, 1);
+  assert.equal(amz2026.receipts[0].items[0].weightKg, 1);
+  assert.ok(!amz2026.receipts[0].rawText.includes("10 Rue Demo"));
+  assert.ok(!amz2026.receipts[0].rawText.includes("9876"));
+
+  const realZipPath = path.resolve(process.cwd(), "..", "Your Orders.zip");
+  if (fs.existsSync(realZipPath)) {
+    const realZipBuf = fs.readFileSync(realZipPath);
+    const realZipParsed = parseAmazonGdprFiles([
+      { name: "Your Orders.zip", buffer: realZipBuf },
+    ]);
+    assert.ok(realZipParsed.receipts.length > 100);
+    assert.ok(
+      realZipParsed.receipts.every(
+        (r) =>
+          Number.isFinite(r.totalPaid) &&
+          r.items.every((it) => Number.isFinite(it.netUnitPrice))
+      )
+    );
+    console.log(
+      `  OK real ../Your Orders.zip parsed (${realZipParsed.receipts.length} orders)`
+    );
+  }
+  console.log("  OK 2026 Amazon Your Orders.zip layout verified");
 
   console.log("2b. Testing Amazon.fr PDF invoice parser...");
   const amzPdf1 = parseAmazonFromDocument(buildAmazonPdfFixture(), "invoice.pdf");

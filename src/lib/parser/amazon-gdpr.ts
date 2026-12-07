@@ -130,7 +130,12 @@ function buildColumnAccessor(headers: string[]) {
       const idx = indexMap.get(normalizeHeaderKey(alias));
       if (idx !== undefined && idx < row.length) {
         const val = row[idx]?.trim() ?? "";
-        if (val !== "" && !/^not available$/i.test(val) && val !== "N/A") {
+        if (
+          val !== "" &&
+          !/^not available$/i.test(val) &&
+          !/^not applicable$/i.test(val) &&
+          val !== "N/A"
+        ) {
           return val;
         }
       }
@@ -253,8 +258,13 @@ interface ParsedOrderLine {
   vatRate: number | null;
 }
 
+interface PendingRefundReturn {
+  qty: number;
+  refundAmount: number;
+}
+
 /**
- * Parse Amazon GDPR CSVs or ZIP archives (Retail.OrderHistory*.csv + optional Retail.OrdersReturned*.csv).
+ * Parse Amazon GDPR CSVs or ZIP archives (Order History / Retail.OrderHistory*.csv + optional returns CSVs).
  */
 export function parseAmazonGdprFiles(
   files: Array<{ name: string; buffer: Buffer }>
@@ -271,7 +281,7 @@ export function parseAmazonGdprFiles(
         );
         if (extracted.length === 0) {
           warnings.push(
-            `${file.name}: aucun fichier Retail.OrderHistory*.csv trouvé dans l'archive.`
+            `${file.name}: aucun fichier Order History.csv / Retail.OrderHistory*.csv trouvé dans l'archive.`
           );
         }
         for (const entry of extracted) {
@@ -300,7 +310,8 @@ export function parseAmazonGdprFiles(
   }
 
   const returnedByOrderAsin = new Map<string, number>();
-  const returnedByOrderOnly = new Map<string, number>();
+  const asinReturnsCountByOrder = new Map<string, number>();
+  const refundsByOrder = new Map<string, PendingRefundReturn[]>();
   let returnedRowsCount = 0;
 
   const historyTables: Array<{ name: string; rows: string[][] }> = [];
@@ -315,13 +326,50 @@ export function parseAmazonGdprFiles(
       normalizedHeaders.has("product name") ||
       normalizedHeaders.has("title") ||
       normalizedHeaders.has("item title");
-    const isReturnedFile =
-      isAmazonOrdersReturnedFileName(csv.name) ||
+    const isOrderHistoryByHeaders =
+      normalizedHeaders.has("order id") &&
+      hasProductCol &&
+      (normalizedHeaders.has("unit price") ||
+        normalizedHeaders.has("total amount") ||
+        normalizedHeaders.has("total owed"));
+    const isRefundDetailsFile =
+      /(?:^|[/\\])refund\s*details[^/\\]*\.csv$/i.test(csv.name) ||
       (normalizedHeaders.has("order id") &&
-        (normalizedHeaders.has("quantity returned") ||
-          normalizedHeaders.has("return reason") ||
-          normalizedHeaders.has("reversal status")) &&
-        !normalizedHeaders.has("unit price"));
+        normalizedHeaders.has("refund amount") &&
+        normalizedHeaders.has("reversal status") &&
+        !hasProductCol);
+    const isReturnedFile =
+      !isOrderHistoryByHeaders &&
+      (isAmazonOrdersReturnedFileName(csv.name) ||
+        (normalizedHeaders.has("order id") &&
+          (normalizedHeaders.has("quantity returned") ||
+            normalizedHeaders.has("return reason") ||
+            normalizedHeaders.has("return reason code") ||
+            normalizedHeaders.has("reversal status"))));
+
+    if (isRefundDetailsFile) {
+      const get = buildColumnAccessor(headers);
+      for (let i = 1; i < rows.length; i++) {
+        const row = rows[i];
+        const orderId = get(row, "Order ID");
+        if (!orderId) continue;
+        const reversalStatus = get(row, "Reversal Status");
+        if (reversalStatus && !/completed|final|succeeded/i.test(reversalStatus)) {
+          continue;
+        }
+        const reversalReason = get(row, "Reversal Reason");
+        if (reversalReason && !/return/i.test(reversalReason)) {
+          continue;
+        }
+        returnedRowsCount++;
+        const retQty = parseQuantity(get(row, "Quantity", "Quantity Returned"));
+        const refundAmount = Math.max(0, parseAmount(get(row, "Refund Amount")));
+        const list = refundsByOrder.get(orderId) ?? [];
+        list.push({ qty: retQty, refundAmount });
+        refundsByOrder.set(orderId, list);
+      }
+      continue;
+    }
 
     if (isReturnedFile) {
       const get = buildColumnAccessor(headers);
@@ -340,27 +388,27 @@ export function parseAmazonGdprFiles(
             key,
             (returnedByOrderAsin.get(key) ?? 0) + retQty
           );
-        } else {
-          returnedByOrderOnly.set(
+          asinReturnsCountByOrder.set(
             orderId,
-            (returnedByOrderOnly.get(orderId) ?? 0) + retQty
+            (asinReturnsCountByOrder.get(orderId) ?? 0) + 1
           );
+        } else {
+          const list = refundsByOrder.get(orderId) ?? [];
+          list.push({ qty: retQty, refundAmount: 0 });
+          refundsByOrder.set(orderId, list);
         }
       }
       continue;
     }
 
-    if (
-      isAmazonOrderHistoryFileName(csv.name) ||
-      (normalizedHeaders.has("order id") && hasProductCol)
-    ) {
+    if (isAmazonOrderHistoryFileName(csv.name) || isOrderHistoryByHeaders) {
       historyTables.push({ name: csv.name, rows });
     }
   }
 
   if (historyTables.length === 0) {
     throw new Error(
-      "Aucun fichier Retail.OrderHistory*.csv valide détecté. Vérifiez que votre export correspond bien à l'archive « Vos commandes » d'Amazon."
+      "Aucun fichier Order History.csv ou Retail.OrderHistory*.csv valide détecté. Vérifiez que votre export correspond bien à l'archive « Vos commandes » d'Amazon."
     );
   }
 
@@ -398,9 +446,11 @@ export function parseAmazonGdprFiles(
 
       const asinRaw = get(row, "ASIN", "Item ASIN").toUpperCase();
       const asin = asinRaw || null;
-      let qty = parseQuantity(get(row, "Quantity", "Order Quantity"));
+      let qty = parseQuantity(
+        get(row, "Quantity", "Original Quantity", "Order Quantity")
+      );
 
-      // Deduct returns if Retail.OrdersReturned*.csv is present
+      // Deduct exact (Order ID, ASIN) returns first
       if (asin) {
         const retKey = `${orderId}::${asin}`;
         const retQty = returnedByOrderAsin.get(retKey) ?? 0;
@@ -408,17 +458,6 @@ export function parseAmazonGdprFiles(
           const consumed = Math.min(qty, retQty);
           qty -= consumed;
           returnedByOrderAsin.set(retKey, retQty - consumed);
-          if (qty <= 0) {
-            returnedItemsExcludedCount++;
-            continue;
-          }
-        }
-      } else {
-        const retQty = returnedByOrderOnly.get(orderId) ?? 0;
-        if (retQty > 0) {
-          const consumed = Math.min(qty, retQty);
-          qty -= consumed;
-          returnedByOrderOnly.set(orderId, retQty - consumed);
           if (qty <= 0) {
             returnedItemsExcludedCount++;
             continue;
@@ -435,19 +474,23 @@ export function parseAmazonGdprFiles(
         parseAmount(get(row, "Shipping Charge"))
       );
       const rawDiscount = Math.abs(parseAmount(get(row, "Total Discounts")));
-      const totalOwed = Math.max(0, parseAmount(get(row, "Total Owed")));
+      const totalOwed = Math.max(
+        0,
+        parseAmount(get(row, "Total Owed", "Total Amount"))
+      );
 
       // Reconcile HT vs TTC on Amazon EU exports
+      // Only fall back to Shipment Item Subtotal when both Unit Price and Total Owed/Amount are missing
       const unitCandidateNoTax =
         rawUnitPrice > 0
           ? rawUnitPrice
-          : rawSubtotal > 0
+          : totalOwed === 0 && rawSubtotal > 0
           ? rawSubtotal / qty
           : 0;
       const unitTax =
         rawUnitTax > 0
           ? rawUnitTax
-          : rawSubtotalTax > 0
+          : rawUnitPrice === 0 && totalOwed === 0 && rawSubtotalTax > 0
           ? rawSubtotalTax / qty
           : 0;
       const unitCandidateWithTax = unitCandidateNoTax + unitTax;
@@ -501,7 +544,7 @@ export function parseAmazonGdprFiles(
       const orderDate = parseAmazonDate(get(row, "Order Date"));
       const storeName = normalizeWebsite(get(row, "Website"));
       const paymentMethod = sanitizePaymentMethod(
-        get(row, "Payment Instrument Type")
+        get(row, "Payment Instrument Type", "Payment Method Type")
       );
 
       const list = linesByOrder.get(orderId) ?? [];
@@ -521,6 +564,57 @@ export function parseAmazonGdprFiles(
         vatRate,
       });
       linesByOrder.set(orderId, list);
+    }
+  }
+
+  // Apply order-level refunds from Refund Details.csv / order-only returns (skipping entries already covered by ASIN returns)
+  for (const [orderId, refunds] of refundsByOrder.entries()) {
+    const lines = linesByOrder.get(orderId);
+    if (!lines || lines.length === 0) continue;
+
+    const alreadyDeductedByAsin = asinReturnsCountByOrder.get(orderId) ?? 0;
+    const effectiveRefunds =
+      alreadyDeductedByAsin >= refunds.length
+        ? []
+        : refunds.slice(alreadyDeductedByAsin);
+
+    for (const refund of effectiveRefunds) {
+      let targetIdx = -1;
+      if (refund.refundAmount > 0) {
+        let bestDiff = Infinity;
+        for (let idx = 0; idx < lines.length; idx++) {
+          const lineNet = Math.max(
+            0,
+            lines[idx].totalPriceTTC - lines[idx].immediateDiscount
+          );
+          const diff = Math.abs((lines[idx].totalOwed || lineNet) - refund.refundAmount);
+          if (diff <= 0.1 && diff < bestDiff) {
+            bestDiff = diff;
+            targetIdx = idx;
+          }
+        }
+      }
+      if (targetIdx === -1 && lines.length === 1) {
+        targetIdx = 0;
+      }
+      if (targetIdx === -1) continue;
+
+      const line = lines[targetIdx];
+      const nextQty = round3(line.quantity - refund.qty);
+      if (nextQty <= 0) {
+        lines.splice(targetIdx, 1);
+        returnedItemsExcludedCount++;
+      } else {
+        const ratio = nextQty / line.quantity;
+        line.quantity = nextQty;
+        line.totalPriceTTC = round2(line.unitPriceTTC * nextQty);
+        line.immediateDiscount = round2(line.immediateDiscount * ratio);
+        line.totalOwed = round2(line.totalOwed * ratio);
+      }
+    }
+
+    if (lines.length === 0) {
+      linesByOrder.delete(orderId);
     }
   }
 

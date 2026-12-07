@@ -18,7 +18,7 @@ Application web **Next.js (App Router) + PostgreSQL (Drizzle ORM)** pour central
 - **Import en masse Amazon (Export RGPD officiel `.zip` ou `.csv`)** :
   - Décompression du `.zip` directement dans le navigateur (compatibilité Vercel Hobby).
   - Aperçu interactif avant import avec filtre par date, recherche produit/commande et sélection/décochage.
-  - Exclusion automatique des commandes **annulées**, des devises **hors EUR**, et des **articles retournés** (`Retail.OrdersReturned.*.csv`).
+  - Exclusion automatique des commandes **annulées**, des devises **hors EUR**, et des **articles retournés** (`Return Requests.csv` / `Refund Details.csv` / `Retail.OrdersReturned.*.csv`).
   - Déduplication stricte par numéro de commande (`amazon-<Order ID>`) : les commandes déjà importées sont automatiquement marquées « Déjà en base » et ignorées lors des imports ultérieurs.
   - Regroupement par **ASIN** dans le catalogue et lien direct vers la fiche `amazon.fr/dp/<ASIN>`.
 - **Comparateur multi-enseignes (Carrefour vs Monoprix vs Amazon)** :
@@ -46,7 +46,7 @@ Application web **Next.js (App Router) + PostgreSQL (Drizzle ORM)** pour central
 4. Cliquez sur **Envoyer la demande**, puis **cliquez sur le lien de confirmation** reçu par e-mail.
 5. Amazon prépare l'archive (généralement entre quelques heures et 1–3 jours) et vous envoie un lien de téléchargement. Téléchargez le fichier `.zip`.
 6. Dans **Mes Courses**, cliquez sur **Importer des achats** → onglet **Amazon (Export RGPD)** :
-   - Déposez directement l'archive `.zip` (ou les fichiers `Retail.OrderHistory.*.csv` / `Retail.OrdersReturned.*.csv` extraits).
+   - Déposez directement l'archive `.zip` (ou les fichiers `Order History.csv` / `Retail.OrderHistory.*.csv` extraits).
    - Seuls les fichiers utiles sont lus localement dans votre navigateur (aucune adresse postale, nom de destinataire ni numéro de carte bancaire n'est enregistré en base).
    - Utilisez les filtres de l'aperçu (date *Depuis le*, recherche, cases à cocher) puis cliquez sur **Importer**.
 7. **Imports réguliers ultérieurs** : lorsque vous refaites une demande RGPD quelques semaines/mois plus tard, redéposez simplement la nouvelle archive `.zip`. Toutes les commandes déjà importées sont automatiquement détectées comme **« Déjà en base »** et ignorées sans créer de doublons.

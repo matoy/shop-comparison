@@ -237,7 +237,7 @@ export function SyncModal({
       setAmazonFeedback({
         type: "error",
         title:
-          "Veuillez sélectionner une archive .zip Amazon RGPD ou des fichiers .csv (Retail.OrderHistory*.csv).",
+          "Veuillez sélectionner une archive .zip Amazon RGPD ou des fichiers .csv (Order History.csv / Retail.OrderHistory*.csv).",
       });
       return;
     }
@@ -255,7 +255,7 @@ export function SyncModal({
           const extracted = extractAmazonCsvEntriesFromZip(buf);
           if (extracted.length === 0) {
             throw new Error(
-              `Aucun fichier Retail.OrderHistory*.csv trouvé dans ${file.name}. Vérifiez qu'il s'agit bien de l'export « Vos commandes » d'Amazon.`
+              `Aucun fichier Order History.csv ou Retail.OrderHistory*.csv trouvé dans ${file.name}. Vérifiez qu'il s'agit bien de l'export « Vos commandes » d'Amazon.`
             );
           }
           for (const entry of extracted) {
@@ -650,6 +650,7 @@ export function SyncModal({
                     </li>
                     <li>
                       Déposez directement ce <code>.zip</code> (ou{" "}
+                      <code>Order History.csv</code> /{" "}
                       <code>Retail.OrderHistory.*.csv</code>) ci-dessous : les
                       commandes annulées, retours et doublons déjà importés sont
                       exclus automatiquement.
@@ -685,8 +686,9 @@ export function SyncModal({
                   </p>
                   <p className="text-xs text-slate-500 mt-1 mb-4">
                     Le ZIP est décompressé localement dans votre navigateur :
-                    seuls les fichiers <code>Retail.OrderHistory*.csv</code> et{" "}
-                    <code>Retail.OrdersReturned*.csv</code> sont lus.
+                    seuls les fichiers <code>Order History.csv</code> /{" "}
+                    <code>Retail.OrderHistory*.csv</code> et retours sont lus
+                    (les photos/PDF de livraison sont ignorés).
                   </p>
                   <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer">
                     <Upload className="h-3.5 w-3.5" />
