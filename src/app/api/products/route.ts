@@ -13,7 +13,9 @@ export async function GET(request: NextRequest) {
     const q = request.nextUrl.searchParams.get("q") ?? undefined;
     const rawRetailer = request.nextUrl.searchParams.get("retailer");
     const retailerFilter: Retailer | "all" | undefined =
-      rawRetailer === "carrefour" || rawRetailer === "monoprix"
+      rawRetailer === "carrefour" ||
+      rawRetailer === "monoprix" ||
+      rawRetailer === "amazon"
         ? rawRetailer
         : undefined;
     const period = parseTimePeriod(

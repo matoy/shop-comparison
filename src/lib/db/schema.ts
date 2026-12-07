@@ -61,6 +61,7 @@ export const receiptItems = pgTable("receipt_items", {
   lineIndex: integer("line_index").notNull(),
   rawLabel: text("raw_label").notNull(),
   normalizedLabel: text("normalized_label").notNull(),
+  externalCode: text("external_code"),
   vatRate: numeric("vat_rate", { precision: 5, scale: 2 }),
   quantity: numeric("quantity", { precision: 10, scale: 3 }).notNull(),
   unitPrice: numeric("unit_price", { precision: 10, scale: 2 }).notNull(),
@@ -144,13 +145,17 @@ export const dismissedComparisonSuggestions = pgTable(
   "dismissed_comparison_suggestions",
   {
     id: serial("id").primaryKey(),
+    retailerA: text("retailer_a").notNull().default("carrefour"),
     carrefourLabel: text("carrefour_label").notNull(),
+    retailerB: text("retailer_b").notNull().default("monoprix"),
     monoprixLabel: text("monoprix_label").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [
-    uniqueIndex("idx_dismissed_suggestion_unique").on(
+    uniqueIndex("idx_dismissed_suggestion_pair_unique").on(
+      table.retailerA,
       table.carrefourLabel,
+      table.retailerB,
       table.monoprixLabel
     ),
   ]

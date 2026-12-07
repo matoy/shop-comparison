@@ -27,6 +27,7 @@ export async function PATCH(
       notes?: string | null;
       carrefourLabels?: string[];
       monoprixLabels?: string[];
+      amazonLabels?: string[];
     };
 
     const updated = await updateComparison(numericId, body);

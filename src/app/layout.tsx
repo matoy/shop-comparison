@@ -2,9 +2,9 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Mes Courses — Carrefour vs Monoprix",
+  title: "Mes Courses — Carrefour · Monoprix · Amazon",
   description:
-    "Centralisez vos tickets Carrefour et factures Monoprix pour comparer vos prix nets réels.",
+    "Centralisez vos tickets Carrefour, factures Monoprix et commandes Amazon pour comparer vos prix nets réels.",
 };
 
 export const viewport: Viewport = {

@@ -12,6 +12,7 @@ import {
   Tag,
   Percent,
   Package,
+  ExternalLink,
 } from "lucide-react";
 import type { ReceiptListItem } from "@/lib/db/receipt-service";
 
@@ -33,6 +34,7 @@ export function ReceiptDetailModal({
 
   const items = receipt.items ?? [];
   const isMonoprix = receipt.retailer === "monoprix";
+  const isAmazon = receipt.retailer === "amazon";
 
   async function handleDelete() {
     if (!receipt) return;
@@ -59,17 +61,23 @@ export function ReceiptDetailModal({
             <div className="flex items-center gap-2 flex-wrap">
               <ReceiptIcon
                 className={`h-5 w-5 ${
-                  isMonoprix ? "text-rose-600" : "text-blue-600"
+                  isMonoprix
+                    ? "text-rose-600"
+                    : isAmazon
+                    ? "text-amber-600"
+                    : "text-blue-600"
                 }`}
               />
               <span
                 className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
                   isMonoprix
                     ? "bg-rose-100 text-rose-800"
+                    : isAmazon
+                    ? "bg-amber-100 text-amber-900"
                     : "bg-blue-100 text-blue-800"
                 }`}
               >
-                {isMonoprix ? "Monoprix" : "Carrefour"}
+                {isMonoprix ? "Monoprix" : isAmazon ? "Amazon" : "Carrefour"}
               </span>
               <h2 className="text-base sm:text-lg font-bold text-slate-900 truncate">
                 {receipt.storeName}
@@ -90,7 +98,8 @@ export function ReceiptDetailModal({
                 </span>
               )}
               <span className="font-mono bg-slate-200/70 px-1.5 py-0.5 rounded text-slate-700">
-                {isMonoprix ? "Facture" : "Ticket"} {receipt.ticketKey}
+                {isMonoprix ? "Facture" : isAmazon ? "Commande" : "Ticket"}{" "}
+                {receipt.ticketKey}
               </span>
             </div>
           </div>
@@ -134,6 +143,19 @@ export function ReceiptDetailModal({
                           {item.rawLabel}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-0.5 text-[11px] sm:text-xs text-slate-500">
+                          {isAmazon && item.externalCode && (
+                            <a
+                              href={`https://www.amazon.fr/dp/${encodeURIComponent(
+                                item.externalCode
+                              )}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-0.5 font-mono text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded"
+                            >
+                              {item.externalCode}
+                              <ExternalLink className="h-2.5 w-2.5" />
+                            </a>
+                          )}
                           {item.vatRate !== null && (
                             <span>TVA {item.vatRate.toFixed(1)}%</span>
                           )}
@@ -208,6 +230,8 @@ export function ReceiptDetailModal({
                 <span>
                   {isMonoprix
                     ? "Total remises marchandises"
+                    : isAmazon
+                    ? "Remises / Coupons Amazon"
                     : "Total remises immédiates"}
                 </span>
                 <span>-{receipt.totalImmediateDiscount.toFixed(2)} €</span>
@@ -226,7 +250,9 @@ export function ReceiptDetailModal({
               <div className="flex justify-between text-slate-600">
                 <span className="inline-flex items-center gap-1.5">
                   <Package className="h-4 w-4" />
-                  Frais préparation / livraison / consignes sacs (net)
+                  {isAmazon
+                    ? "Frais de livraison"
+                    : "Frais préparation / livraison / consignes sacs (net)"}
                 </span>
                 <span>
                   {receipt.extraFees > 0 ? "+" : ""}
@@ -236,7 +262,9 @@ export function ReceiptDetailModal({
             )}
             <div className="flex justify-between text-base font-bold text-slate-900 pt-2 border-t border-slate-200">
               <span>
-                {isMonoprix ? "Total de la commande" : "Total payé en caisse"}
+                {isMonoprix || isAmazon
+                  ? "Total de la commande"
+                  : "Total payé en caisse"}
               </span>
               <span>{receipt.totalPaid.toFixed(2)} €</span>
             </div>

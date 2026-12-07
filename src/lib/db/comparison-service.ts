@@ -7,17 +7,31 @@ import {
 } from "./schema";
 import {
   listAggregatedProducts,
+  toRetailer,
   type AggregatedProduct,
 } from "./receipt-service";
 import type { Retailer } from "../parser";
 import { extractMatchTokens } from "../parser/normalize";
 
+export const ALL_RETAILERS: readonly Retailer[] = [
+  "carrefour",
+  "monoprix",
+  "amazon",
+];
+
 export type CompareMode = "unit" | "per_kg_or_l";
-export type DuelWinner = "carrefour" | "monoprix" | "tie" | "incomplete";
+export type DuelWinner =
+  | "carrefour"
+  | "monoprix"
+  | "amazon"
+  | "tie"
+  | "incomplete";
 
 export interface DuelBasisResult {
   carrefourPrice: number | null;
   monoprixPrice: number | null;
+  amazonPrice: number | null;
+  prices: Record<Retailer, number | null>;
   unitLabel: string;
   winner: DuelWinner;
   savingsAmount: number | null;
@@ -31,10 +45,13 @@ export interface ProductComparisonView {
   notes: string | null;
   carrefourLabels: string[];
   monoprixLabels: string[];
+  amazonLabels: string[];
   carrefourProduct: AggregatedProduct | null;
   monoprixProduct: AggregatedProduct | null;
+  amazonProduct: AggregatedProduct | null;
   carrefourAllProducts: AggregatedProduct[];
   monoprixAllProducts: AggregatedProduct[];
+  amazonAllProducts: AggregatedProduct[];
   net: DuelBasisResult;
   shelf: DuelBasisResult;
 }
@@ -44,12 +61,56 @@ export interface SuggestedComparisonMatch {
   recommendedMode: CompareMode;
   score: number;
   sharedTokens: string[];
-  carrefourProduct: AggregatedProduct;
-  monoprixProduct: AggregatedProduct;
+  retailerA: Retailer;
+  retailerB: Retailer;
+  productA: AggregatedProduct;
+  productB: AggregatedProduct;
+  targetComparisonId: number | null;
 }
 
 function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+export function canonicalDismissTuple(
+  retailerA: Retailer,
+  labelA: string,
+  retailerB: Retailer,
+  labelB: string
+): {
+  retailerA: Retailer;
+  labelA: string;
+  retailerB: Retailer;
+  labelB: string;
+} {
+  const cleanA = labelA.trim();
+  const cleanB = labelB.trim();
+  const left = `${retailerA}::${cleanA}`;
+  const right = `${retailerB}::${cleanB}`;
+  if (left <= right) {
+    return {
+      retailerA,
+      labelA: cleanA,
+      retailerB,
+      labelB: cleanB,
+    };
+  }
+  return {
+    retailerA: retailerB,
+    labelA: cleanB,
+    retailerB: retailerA,
+    labelB: cleanA,
+  };
+}
+
+export function canonicalDismissKey(
+  retailerA: Retailer,
+  labelA: string,
+  retailerB: Retailer,
+  labelB: string
+): string {
+  const t = canonicalDismissTuple(retailerA, labelA, retailerB, labelB);
+  return `${t.retailerA}::${t.labelA}::${t.retailerB}::${t.labelB}`;
 }
 
 function pickRepresentativeProduct(
@@ -93,23 +154,41 @@ function extractProductPrice(
 function evaluateBasis(
   carrefour: AggregatedProduct | null,
   monoprix: AggregatedProduct | null,
+  amazon: AggregatedProduct | null,
   compareMode: CompareMode,
   basis: "net" | "shelf"
 ): DuelBasisResult {
   const cVal = extractProductPrice(carrefour, compareMode, basis);
   const mVal = extractProductPrice(monoprix, compareMode, basis);
+  const aVal = extractProductPrice(amazon, compareMode, basis);
+
+  const prices: Record<Retailer, number | null> = {
+    carrefour: cVal.price,
+    monoprix: mVal.price,
+    amazon: aVal.price,
+  };
 
   const unitLabel =
     compareMode === "per_kg_or_l"
-      ? cVal.unitLabel !== "€"
-        ? cVal.unitLabel
-        : mVal.unitLabel
+      ? [cVal.unitLabel, mVal.unitLabel, aVal.unitLabel].find(
+          (u) => u !== "€"
+        ) ?? "€"
       : "€";
 
-  if (cVal.price === null || mVal.price === null) {
+  const entries = (
+    [
+      { retailer: "carrefour" as const, price: cVal.price },
+      { retailer: "monoprix" as const, price: mVal.price },
+      { retailer: "amazon" as const, price: aVal.price },
+    ] satisfies Array<{ retailer: Retailer; price: number | null }>
+  ).filter((e): e is { retailer: Retailer; price: number } => e.price !== null);
+
+  if (entries.length < 2) {
     return {
       carrefourPrice: cVal.price,
       monoprixPrice: mVal.price,
+      amazonPrice: aVal.price,
+      prices,
       unitLabel,
       winner: "incomplete",
       savingsAmount: null,
@@ -117,11 +196,17 @@ function evaluateBasis(
     };
   }
 
-  const diff = round2(mVal.price - cVal.price);
+  const sorted = [...entries].sort((a, b) => a.price - b.price);
+  const best = sorted[0];
+  const runnerUp = sorted[1];
+  const diff = round2(runnerUp.price - best.price);
+
   if (Math.abs(diff) < 0.01) {
     return {
       carrefourPrice: cVal.price,
       monoprixPrice: mVal.price,
+      amazonPrice: aVal.price,
+      prices,
       unitLabel,
       winner: "tie",
       savingsAmount: 0,
@@ -129,28 +214,36 @@ function evaluateBasis(
     };
   }
 
-  if (diff > 0) {
-    const pct = mVal.price > 0 ? Math.round((diff / mVal.price) * 1000) / 10 : 0;
-    return {
-      carrefourPrice: cVal.price,
-      monoprixPrice: mVal.price,
-      unitLabel,
-      winner: "carrefour",
-      savingsAmount: diff,
-      savingsPct: pct,
-    };
-  }
+  const pct =
+    runnerUp.price > 0 ? Math.round((diff / runnerUp.price) * 1000) / 10 : 0;
 
-  const absDiff = Math.abs(diff);
-  const pct = cVal.price > 0 ? Math.round((absDiff / cVal.price) * 1000) / 10 : 0;
   return {
     carrefourPrice: cVal.price,
     monoprixPrice: mVal.price,
+    amazonPrice: aVal.price,
+    prices,
     unitLabel,
-    winner: "monoprix",
-    savingsAmount: absDiff,
+    winner: best.retailer,
+    savingsAmount: diff,
     savingsPct: pct,
   };
+}
+
+function resolveLinkedProducts(
+  labels: string[],
+  retailer: Retailer,
+  productMap: Map<string, AggregatedProduct>
+): AggregatedProduct[] {
+  const seenKeys = new Set<string>();
+  const result: AggregatedProduct[] = [];
+  for (const lbl of labels) {
+    const found = productMap.get(`${retailer}::${lbl}`);
+    if (found && !seenKeys.has(found.key)) {
+      seenKeys.add(found.key);
+      result.push(found);
+    }
+  }
+  return result;
 }
 
 export async function listComparisonsWithPrices(
@@ -163,6 +256,11 @@ export async function listComparisonsWithPrices(
   const productMap = new Map<string, AggregatedProduct>();
   for (const p of products) {
     productMap.set(`${p.retailer}::${p.rawLabel}`, p);
+    for (const alt of p.allRawLabels) {
+      if (!productMap.has(`${p.retailer}::${alt}`)) {
+        productMap.set(`${p.retailer}::${alt}`, p);
+      }
+    }
   }
 
   const compRows = await db
@@ -179,7 +277,7 @@ export async function listComparisonsWithPrices(
   for (const link of linkRows) {
     const list = linksByComp.get(link.comparisonId) ?? [];
     list.push({
-      retailer: link.retailer === "monoprix" ? "monoprix" : "carrefour",
+      retailer: toRetailer(link.retailer),
       rawLabel: link.rawLabel,
     });
     linksByComp.set(link.comparisonId, list);
@@ -196,16 +294,29 @@ export async function listComparisonsWithPrices(
     const monoprixLabels = links
       .filter((l) => l.retailer === "monoprix")
       .map((l) => l.rawLabel);
+    const amazonLabels = links
+      .filter((l) => l.retailer === "amazon")
+      .map((l) => l.rawLabel);
 
-    const carrefourAllProducts = carrefourLabels
-      .map((lbl) => productMap.get(`carrefour::${lbl}`))
-      .filter((p): p is AggregatedProduct => Boolean(p));
-    const monoprixAllProducts = monoprixLabels
-      .map((lbl) => productMap.get(`monoprix::${lbl}`))
-      .filter((p): p is AggregatedProduct => Boolean(p));
+    const carrefourAllProducts = resolveLinkedProducts(
+      carrefourLabels,
+      "carrefour",
+      productMap
+    );
+    const monoprixAllProducts = resolveLinkedProducts(
+      monoprixLabels,
+      "monoprix",
+      productMap
+    );
+    const amazonAllProducts = resolveLinkedProducts(
+      amazonLabels,
+      "amazon",
+      productMap
+    );
 
     const carrefourProduct = pickRepresentativeProduct(carrefourAllProducts);
     const monoprixProduct = pickRepresentativeProduct(monoprixAllProducts);
+    const amazonProduct = pickRepresentativeProduct(amazonAllProducts);
 
     return {
       id: comp.id,
@@ -214,14 +325,24 @@ export async function listComparisonsWithPrices(
       notes: comp.notes,
       carrefourLabels,
       monoprixLabels,
+      amazonLabels,
       carrefourProduct,
       monoprixProduct,
+      amazonProduct,
       carrefourAllProducts,
       monoprixAllProducts,
-      net: evaluateBasis(carrefourProduct, monoprixProduct, compareMode, "net"),
+      amazonAllProducts,
+      net: evaluateBasis(
+        carrefourProduct,
+        monoprixProduct,
+        amazonProduct,
+        compareMode,
+        "net"
+      ),
       shelf: evaluateBasis(
         carrefourProduct,
         monoprixProduct,
+        amazonProduct,
         compareMode,
         "shelf"
       ),
@@ -230,118 +351,214 @@ export async function listComparisonsWithPrices(
 
   if (onlyWithProducts) {
     return views.filter(
-      (c) => c.carrefourProduct !== null || c.monoprixProduct !== null
+      (c) =>
+        c.carrefourProduct !== null ||
+        c.monoprixProduct !== null ||
+        c.amazonProduct !== null
     );
   }
   return views;
 }
 
-function formatSuggestedName(monoprixRawLabel: string): string {
-  return monoprixRawLabel.replace(/\s+/g, " ").trim();
+function formatSuggestedName(
+  productA: AggregatedProduct,
+  productB: AggregatedProduct
+): string {
+  const preferred =
+    productA.retailer === "monoprix"
+      ? productA
+      : productB.retailer === "monoprix"
+      ? productB
+      : productA.retailer === "carrefour"
+      ? productA
+      : productB;
+  const raw = (preferred.customName ?? preferred.rawLabel)
+    .replace(/\s+/g, " ")
+    .trim();
+  return raw.length > 72 ? `${raw.slice(0, 69)}...` : raw;
 }
 
 /**
- * Compute likely Carrefour <-> Monoprix product pairs not yet linked or dismissed.
+ * Compute likely cross-retailer product pairs (CRF<->MNP, CRF<->AMZ, MNP<->AMZ)
+ * not yet linked together or dismissed.
  */
 export function computeSuggestedMatches(
   products: AggregatedProduct[],
   existingComparisons: ProductComparisonView[],
   dismissedKeys?: Set<string>
 ): SuggestedComparisonMatch[] {
-  const alreadyLinkedCarrefour = new Set<string>();
-  const alreadyLinkedMonoprix = new Set<string>();
+  const linkedCompIdsByProductKey = new Map<string, number[]>();
+  const compRetailersPresent = new Map<number, Set<Retailer>>();
+
+  const prodKeyLookup = new Map<string, string>();
+  for (const p of products) {
+    prodKeyLookup.set(`${p.retailer}::${p.rawLabel}`, p.key);
+    for (const alt of p.allRawLabels) {
+      if (!prodKeyLookup.has(`${p.retailer}::${alt}`)) {
+        prodKeyLookup.set(`${p.retailer}::${alt}`, p.key);
+      }
+    }
+  }
+
   for (const comp of existingComparisons) {
-    for (const lbl of comp.carrefourLabels) alreadyLinkedCarrefour.add(lbl);
-    for (const lbl of comp.monoprixLabels) alreadyLinkedMonoprix.add(lbl);
-  }
+    const present = new Set<Retailer>();
+    if (comp.carrefourLabels.length > 0) present.add("carrefour");
+    if (comp.monoprixLabels.length > 0) present.add("monoprix");
+    if (comp.amazonLabels.length > 0) present.add("amazon");
+    compRetailersPresent.set(comp.id, present);
 
-  const carrefourList = products.filter(
-    (p) => p.retailer === "carrefour" && !alreadyLinkedCarrefour.has(p.rawLabel)
-  );
-  const monoprixList = products.filter(
-    (p) => p.retailer === "monoprix" && !alreadyLinkedMonoprix.has(p.rawLabel)
-  );
-
-  if (carrefourList.length === 0 || monoprixList.length === 0) {
-    return [];
-  }
-
-  const monoprixTokens = monoprixList.map((m) => ({
-    product: m,
-    tokens: extractMatchTokens(m.rawLabel, m.normalizedLabel),
-  }));
-
-  const candidates: SuggestedComparisonMatch[] = [];
-
-  for (const c of carrefourList) {
-    const cTokens = extractMatchTokens(c.rawLabel, c.normalizedLabel);
-    if (cTokens.length === 0) continue;
-    const cSet = new Set(cTokens);
-
-    let best: SuggestedComparisonMatch | null = null;
-
-    for (const mEntry of monoprixTokens) {
-      if (
-        dismissedKeys?.has(`${c.rawLabel}::${mEntry.product.rawLabel}`)
-      ) {
-        continue;
+    const recordLabels = (retailer: Retailer, labels: string[]) => {
+      for (const lbl of labels) {
+        const key = prodKeyLookup.get(`${retailer}::${lbl}`) ?? `${retailer}::${lbl}`;
+        const list = linkedCompIdsByProductKey.get(key) ?? [];
+        if (!list.includes(comp.id)) list.push(comp.id);
+        linkedCompIdsByProductKey.set(key, list);
       }
-      if (mEntry.tokens.length === 0) continue;
-      const shared = mEntry.tokens.filter((t) => cSet.has(t));
-      if (shared.length === 0) continue;
+    };
+    recordLabels("carrefour", comp.carrefourLabels);
+    recordLabels("monoprix", comp.monoprixLabels);
+    recordLabels("amazon", comp.amazonLabels);
+  }
 
-      const dice =
-        (2 * shared.length) / (cTokens.length + mEntry.tokens.length);
-      const score = shared.length + dice;
+  const tokenCache = new Map<string, string[]>();
+  const getTokens = (p: AggregatedProduct): string[] => {
+    let toks = tokenCache.get(p.key);
+    if (!toks) {
+      toks = extractMatchTokens(p.rawLabel, p.normalizedLabel);
+      tokenCache.set(p.key, toks);
+    }
+    return toks;
+  };
 
-      // Require either >= 2 shared tokens, or 1 strong token with Dice >= 0.4
-      if (shared.length < 2 && dice < 0.4) continue;
+  const byRetailer: Record<Retailer, AggregatedProduct[]> = {
+    carrefour: products.filter((p) => p.retailer === "carrefour"),
+    monoprix: products.filter((p) => p.retailer === "monoprix"),
+    amazon: products.filter((p) => p.retailer === "amazon"),
+  };
 
-      const bothHaveWeight =
-        c.lastPricePerKgOrL !== null &&
-        mEntry.product.lastPricePerKgOrL !== null &&
-        c.unitType === mEntry.product.unitType;
+  const pairs: Array<[Retailer, Retailer]> = [
+    ["carrefour", "monoprix"],
+    ["carrefour", "amazon"],
+    ["monoprix", "amazon"],
+  ];
 
-      const recommendedMode: CompareMode = bothHaveWeight
-        ? "per_kg_or_l"
-        : "unit";
+  const allCandidates: SuggestedComparisonMatch[] = [];
 
-      if (!best || score > best.score) {
-        best = {
-          suggestedName: formatSuggestedName(mEntry.product.rawLabel),
-          recommendedMode,
-          score: Math.round(score * 100) / 100,
-          sharedTokens: shared,
-          carrefourProduct: c,
-          monoprixProduct: mEntry.product,
-        };
+  for (const [retailerA, retailerB] of pairs) {
+    const listA = byRetailer[retailerA];
+    const listB = byRetailer[retailerB];
+    if (listA.length === 0 || listB.length === 0) continue;
+
+    const includesAmazon = retailerA === "amazon" || retailerB === "amazon";
+    const minDice = includesAmazon ? 0.45 : 0.4;
+
+    for (const pA of listA) {
+      const aComps = linkedCompIdsByProductKey.get(pA.key) ?? [];
+      const aAlreadyHasB = aComps.some((cid) =>
+        compRetailersPresent.get(cid)?.has(retailerB)
+      );
+      if (aAlreadyHasB) continue;
+
+      const aTokens = getTokens(pA);
+      if (aTokens.length === 0) continue;
+      const aSet = new Set(aTokens);
+
+      let best: SuggestedComparisonMatch | null = null;
+
+      for (const pB of listB) {
+        const bComps = linkedCompIdsByProductKey.get(pB.key) ?? [];
+        const bAlreadyHasA = bComps.some((cid) =>
+          compRetailersPresent.get(cid)?.has(retailerA)
+        );
+        if (bAlreadyHasA) continue;
+
+        // If both belong to existing (different) comparisons, skip automatic merge ambiguity
+        if (aComps.length > 0 && bComps.length > 0) continue;
+
+        if (
+          dismissedKeys &&
+          (dismissedKeys.has(
+            canonicalDismissKey(retailerA, pA.rawLabel, retailerB, pB.rawLabel)
+          ) ||
+            pA.allRawLabels.some((la) =>
+              pB.allRawLabels.some((lb) =>
+                dismissedKeys.has(
+                  canonicalDismissKey(retailerA, la, retailerB, lb)
+                )
+              )
+            ))
+        ) {
+          continue;
+        }
+
+        const bTokens = getTokens(pB);
+        if (bTokens.length === 0) continue;
+
+        const shared = bTokens.filter((t) => aSet.has(t));
+        if (shared.length === 0) continue;
+
+        const dice = (2 * shared.length) / (aTokens.length + bTokens.length);
+        const score = shared.length + dice;
+
+        if (shared.length < 2 && dice < minDice) continue;
+
+        const bothHaveWeight =
+          pA.lastPricePerKgOrL !== null &&
+          pB.lastPricePerKgOrL !== null &&
+          pA.unitType === pB.unitType;
+
+        const recommendedMode: CompareMode = bothHaveWeight
+          ? "per_kg_or_l"
+          : "unit";
+
+        const targetComparisonId =
+          aComps.length === 1
+            ? aComps[0]
+            : bComps.length === 1
+            ? bComps[0]
+            : null;
+
+        if (!best || score > best.score) {
+          best = {
+            suggestedName: formatSuggestedName(pA, pB),
+            recommendedMode,
+            score: Math.round(score * 100) / 100,
+            sharedTokens: shared,
+            retailerA,
+            retailerB,
+            productA: pA,
+            productB: pB,
+            targetComparisonId,
+          };
+        }
+      }
+
+      if (best) {
+        allCandidates.push(best);
       }
     }
-
-    if (best) {
-      candidates.push(best);
-    }
   }
 
-  // Deduplicate if two Carrefour items point to the same Monoprix item (keep highest score)
-  const bestByMonoprix = new Map<string, SuggestedComparisonMatch>();
-  for (const cand of candidates.sort((a, b) => b.score - a.score)) {
-    if (!bestByMonoprix.has(cand.monoprixProduct.rawLabel)) {
-      bestByMonoprix.set(cand.monoprixProduct.rawLabel, cand);
-    }
+  // Deduplicate if multiple products on one side target the same product on the other within a retailer pair
+  const seenSideTargets = new Set<string>();
+  const deduped: SuggestedComparisonMatch[] = [];
+  for (const cand of allCandidates.sort((a, b) => b.score - a.score)) {
+    const pairTargetKey = `${cand.retailerA}::${cand.retailerB}::${cand.productB.key}`;
+    if (seenSideTargets.has(pairTargetKey)) continue;
+    seenSideTargets.add(pairTargetKey);
+    deduped.push(cand);
   }
 
-  return Array.from(bestByMonoprix.values())
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 15);
+  return deduped.slice(0, 20);
 }
 
 export async function createComparison(input: {
   name: string;
   compareMode?: CompareMode;
   notes?: string | null;
-  carrefourLabels: string[];
-  monoprixLabels: string[];
+  carrefourLabels?: string[];
+  monoprixLabels?: string[];
+  amazonLabels?: string[];
 }): Promise<number> {
   const db = await ensureDbInitialized();
   const compareMode: CompareMode =
@@ -363,11 +580,14 @@ export async function createComparison(input: {
     rawLabel: string;
   }> = [];
 
-  for (const lbl of new Set(input.carrefourLabels.map((s) => s.trim()).filter(Boolean))) {
+  for (const lbl of new Set((input.carrefourLabels ?? []).map((s) => s.trim()).filter(Boolean))) {
     links.push({ comparisonId, retailer: "carrefour", rawLabel: lbl });
   }
-  for (const lbl of new Set(input.monoprixLabels.map((s) => s.trim()).filter(Boolean))) {
+  for (const lbl of new Set((input.monoprixLabels ?? []).map((s) => s.trim()).filter(Boolean))) {
     links.push({ comparisonId, retailer: "monoprix", rawLabel: lbl });
+  }
+  for (const lbl of new Set((input.amazonLabels ?? []).map((s) => s.trim()).filter(Boolean))) {
+    links.push({ comparisonId, retailer: "amazon", rawLabel: lbl });
   }
 
   if (links.length > 0) {
@@ -385,6 +605,7 @@ export async function updateComparison(
     notes?: string | null;
     carrefourLabels?: string[];
     monoprixLabels?: string[];
+    amazonLabels?: string[];
   }
 ): Promise<boolean> {
   const db = await ensureDbInitialized();
@@ -422,7 +643,8 @@ export async function updateComparison(
 
   if (
     input.carrefourLabels !== undefined ||
-    input.monoprixLabels !== undefined
+    input.monoprixLabels !== undefined ||
+    input.amazonLabels !== undefined
   ) {
     const existingLinks = await db
       .select()
@@ -439,6 +661,11 @@ export async function updateComparison(
       existingLinks
         .filter((l) => l.retailer === "monoprix")
         .map((l) => l.rawLabel);
+    const nextAmazon =
+      input.amazonLabels ??
+      existingLinks
+        .filter((l) => l.retailer === "amazon")
+        .map((l) => l.rawLabel);
 
     await db
       .delete(productComparisonLinks)
@@ -454,6 +681,9 @@ export async function updateComparison(
     }
     for (const lbl of new Set(nextMonoprix.map((s) => s.trim()).filter(Boolean))) {
       newLinks.push({ comparisonId: id, retailer: "monoprix", rawLabel: lbl });
+    }
+    for (const lbl of new Set(nextAmazon.map((s) => s.trim()).filter(Boolean))) {
+      newLinks.push({ comparisonId: id, retailer: "amazon", rawLabel: lbl });
     }
 
     if (newLinks.length > 0) {
@@ -479,37 +709,53 @@ export async function deleteComparison(id: number): Promise<boolean> {
 export async function listDismissedSuggestionKeys(): Promise<Set<string>> {
   const db = await ensureDbInitialized();
   const rows = await db.select().from(dismissedComparisonSuggestions);
-  return new Set(rows.map((r) => `${r.carrefourLabel}::${r.monoprixLabel}`));
+  return new Set(
+    rows.map((r) =>
+      canonicalDismissKey(
+        toRetailer(r.retailerA),
+        r.carrefourLabel,
+        toRetailer(r.retailerB),
+        r.monoprixLabel
+      )
+    )
+  );
 }
 
 export async function dismissSuggestion(
-  carrefourLabel: string,
-  monoprixLabel: string
+  retailerA: Retailer,
+  labelA: string,
+  retailerB: Retailer,
+  labelB: string
 ): Promise<void> {
   const db = await ensureDbInitialized();
+  const t = canonicalDismissTuple(retailerA, labelA, retailerB, labelB);
   await db
     .insert(dismissedComparisonSuggestions)
     .values({
-      carrefourLabel: carrefourLabel.trim(),
-      monoprixLabel: monoprixLabel.trim(),
+      retailerA: t.retailerA,
+      carrefourLabel: t.labelA,
+      retailerB: t.retailerB,
+      monoprixLabel: t.labelB,
     })
     .onConflictDoNothing();
 }
 
 export async function undismissSuggestion(
-  carrefourLabel: string,
-  monoprixLabel: string
+  retailerA: Retailer,
+  labelA: string,
+  retailerB: Retailer,
+  labelB: string
 ): Promise<void> {
   const db = await ensureDbInitialized();
+  const t = canonicalDismissTuple(retailerA, labelA, retailerB, labelB);
   await db
     .delete(dismissedComparisonSuggestions)
     .where(
       and(
-        eq(
-          dismissedComparisonSuggestions.carrefourLabel,
-          carrefourLabel.trim()
-        ),
-        eq(dismissedComparisonSuggestions.monoprixLabel, monoprixLabel.trim())
+        eq(dismissedComparisonSuggestions.retailerA, t.retailerA),
+        eq(dismissedComparisonSuggestions.carrefourLabel, t.labelA),
+        eq(dismissedComparisonSuggestions.retailerB, t.retailerB),
+        eq(dismissedComparisonSuggestions.monoprixLabel, t.labelB)
       )
     );
 }
