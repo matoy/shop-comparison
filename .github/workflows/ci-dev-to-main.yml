@@ -78,3 +78,9 @@ jobs:
             echo "Merge direct bloqué (ex. checks requis en attente) : activation de l'auto-merge."
             gh pr merge "$PR_NUMBER" --auto --merge
           fi
+
+          PR_STATE=$(gh pr view "$PR_NUMBER" --json state --jq '.state')
+          if [ "$PR_STATE" = "MERGED" ]; then
+            git fetch origin main
+            git push origin origin/main:refs/heads/dev || echo "dev a reçu de nouveaux commits entre-temps, alignement ignoré."
+          fi
