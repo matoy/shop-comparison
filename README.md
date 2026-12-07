@@ -1,5 +1,12 @@
 # Mes Courses — Comparateur Carrefour · Monoprix · Amazon
 
+[![CI dev](https://github.com/matoy/shop-comparison/actions/workflows/ci-dev-to-main.yml/badge.svg?branch=dev)](https://github.com/matoy/shop-comparison/actions/workflows/ci-dev-to-main.yml)
+[![CI main](https://github.com/matoy/shop-comparison/actions/workflows/ci-dev-to-main.yml/badge.svg?branch=main)](https://github.com/matoy/shop-comparison/actions/workflows/ci-dev-to-main.yml)
+![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Drizzle_ORM-4169E1?logo=postgresql&logoColor=white)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+
 Application web **Next.js (App Router) + PostgreSQL (Drizzle ORM)** pour centraliser vos **tickets de caisse Carrefour**, vos **factures PDF Monoprix Courses** et vos **commandes Amazon (Export RGPD)** afin de comparer vos prix nets réels (remises immédiates, -10% Club Carrefour, -10% abonnement M+ et coupons/remises Amazon inclus).
 
 ## Fonctionnalités
@@ -71,11 +78,11 @@ Le dépôt utilise un workflow automatisé [`.github/workflows/ci-dev-to-main.ym
    - `npx tsc --noEmit` (vérification TypeScript)
    - `npm run verify:parser` (tests unitaires & API autonomes sur PGlite temporaire : Carrefour, Monoprix, Amazon RGPD, duels 3 enseignes, backup `.json.gz`)
    - `npm run build` (build Next.js complet)
-3. Si la CI réussit sur `dev`, le workflow crée automatiquement une PR `dev → main` (si elle n'existe pas déjà) et déclenche son **auto-merge** (en conservant la branche `dev`).
+3. Si la CI réussit sur `dev`, le workflow crée automatiquement une PR `dev → main` (si elle n'existe pas déjà) et lance directement le **merge** dans `main` sans approbation manuelle (en conservant la branche `dev`).
 
 ### Prérequis de configuration GitHub (une seule fois)
-- **Settings → Actions → General → Workflow permissions** : cochez *Read and write permissions* et *Allow GitHub Actions to create and approve pull requests*.
-- **Settings → General → Pull Requests** : cochez *Allow auto-merge*.
+Aucune approbation de PR n'est nécessaire. Il faut uniquement autoriser GitHub Actions à ouvrir la PR :
+- **Settings → Actions → General → Workflow permissions** : cochez *Read and write permissions* et *Allow GitHub Actions to create and approve pull requests* (cette case combinée sur GitHub est indispensable rien que pour *créer* la PR via `GITHUB_TOKEN`).
 
 ## Vérification locale
 

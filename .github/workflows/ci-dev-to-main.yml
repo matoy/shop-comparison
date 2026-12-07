@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - dev
+      - main
   pull_request:
     branches:
       - main
@@ -73,7 +74,7 @@ jobs:
             echo "PR existante détectée: #$PR_NUMBER"
           fi
 
-          if ! gh pr merge "$PR_NUMBER" --auto --merge; then
-            echo "Auto-merge non actif sur le dépôt : tentative de merge direct après succès CI."
-            gh pr merge "$PR_NUMBER" --merge
+          if ! gh pr merge "$PR_NUMBER" --merge; then
+            echo "Merge direct bloqué (ex. checks requis en attente) : activation de l'auto-merge."
+            gh pr merge "$PR_NUMBER" --auto --merge
           fi
