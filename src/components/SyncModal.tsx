@@ -398,7 +398,8 @@ export function SyncModal({
               <span>Importer des achats</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Carrefour, Monoprix (PDF) et Amazon (Export RGPD .zip / .csv).
+              Carrefour, Monoprix & Amazon (PDF) ou Amazon (Export RGPD .zip /
+              .csv).
               {lastSyncAt
                 ? ` Dernier import : ${new Date(lastSyncAt).toLocaleDateString("fr-FR")}`
                 : ""}
@@ -426,7 +427,7 @@ export function SyncModal({
             }`}
           >
             <FileText className="h-4 w-4" />
-            <span>PDF (Carrefour / Monoprix)</span>
+            <span>PDF (Carrefour · Monoprix · Amazon)</span>
           </button>
           <button
             type="button"
@@ -438,7 +439,7 @@ export function SyncModal({
             }`}
           >
             <Package className="h-4 w-4" />
-            <span>Amazon (Export RGPD)</span>
+            <span>Amazon (Export RGPD en masse)</span>
           </button>
         </div>
 
@@ -446,7 +447,7 @@ export function SyncModal({
         <div className="p-4 sm:p-6 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-6 overflow-y-auto space-y-4">
           {activeTab === "pdf" ? (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 text-xs">
                 <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3">
                   <div className="font-bold text-blue-900">
                     Carrefour (Magasin)
@@ -464,6 +465,15 @@ export function SyncModal({
                     Factures PDF Monoprix : promos articles,{" "}
                     <strong>10% remise M+</strong> répartie sur chaque article
                     et frais séparés.
+                  </p>
+                </div>
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                  <div className="font-bold text-amber-950">
+                    Amazon.fr (Factures PDF)
+                  </div>
+                  <p className="text-amber-900 mt-0.5">
+                    Factures PDF Amazon : articles, ASIN, TVA, remises et frais
+                    de livraison séparés (sans données personnelles).
                   </p>
                 </div>
               </div>
@@ -486,8 +496,9 @@ export function SyncModal({
                   Sélectionnez ou déposez vos tickets et factures (.pdf)
                 </p>
                 <p className="text-xs text-slate-500 mt-1 mb-4">
-                  Vous pouvez importer plusieurs PDF des deux enseignes à la
-                  fois. Les doublons sont ignorés.
+                  Vous pouvez importer plusieurs PDF des trois enseignes
+                  (Carrefour, Monoprix, Amazon) à la fois. Les doublons sont
+                  ignorés.
                 </p>
                 <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer">
                   <Upload className="h-3.5 w-3.5" />
@@ -563,6 +574,8 @@ export function SyncModal({
                                   className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold uppercase mr-1.5 ${
                                     r.retailer === "monoprix"
                                       ? "bg-rose-100 text-rose-800"
+                                      : r.retailer === "amazon"
+                                      ? "bg-amber-100 text-amber-900"
                                       : "bg-blue-100 text-blue-800"
                                   }`}
                                 >

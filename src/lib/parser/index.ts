@@ -3,6 +3,10 @@ import {
   type ParsedReceipt,
 } from "./carrefour-pdf";
 import { parseMonoprixFromDocument } from "./monoprix-pdf";
+import {
+  parseAmazonFromDocument,
+  parseAmazonReceiptPdf,
+} from "./amazon-pdf";
 import { extractPdfDocument } from "./pdf-text";
 
 export type {
@@ -17,9 +21,11 @@ export {
   type AmazonGdprParseResult,
 } from "./amazon-gdpr";
 
+export { parseAmazonFromDocument, parseAmazonReceiptPdf };
+
 /**
- * Auto-detect whether a PDF buffer is a Monoprix Courses invoice or a Carrefour ticket
- * and parse it accordingly.
+ * Auto-detect whether a PDF buffer is a Monoprix Courses invoice, an Amazon invoice,
+ * or a Carrefour ticket and parse it accordingly.
  */
 export async function parseReceiptPdf(
   buffer: Buffer,
@@ -35,6 +41,19 @@ export async function parseReceiptPdf(
 
   if (isMonoprix) {
     return parseMonoprixFromDocument(doc, fileName);
+  }
+
+  const isAmazon =
+    /www\.amazon\.[a-z.]+|Amazon\s+EU\s+S\.|Amazon\s+Services\s+Europe/i.test(
+      joinedText
+    ) ||
+    (/Num[ée]ro\s+de\s+la\s+commande/i.test(joinedText) &&
+      /\b\d{3}-\d{7}-\d{7}\b/.test(joinedText) &&
+      (/D[ée]tails\s+de\s+la\s+facture/i.test(joinedText) ||
+        /\bASIN\s*:\s*[A-Z0-9]{10}\b/i.test(joinedText)));
+
+  if (isAmazon) {
+    return parseAmazonFromDocument(doc, fileName);
   }
 
   return parseCarrefourFromDocument(doc, fileName);

@@ -12,7 +12,11 @@ const tempPgDir =
 const createdTempPgDir = !process.env.PGLITE_DATA_DIR;
 process.env.PGLITE_DATA_DIR = tempPgDir;
 
-import { parseAmazonGdprFiles } from "../src/lib/parser";
+import {
+  parseAmazonFromDocument,
+  parseAmazonGdprFiles,
+  parseReceiptPdf,
+} from "../src/lib/parser";
 import { parseCarrefourFromDocument } from "../src/lib/parser/carrefour-pdf";
 import { parseMonoprixFromDocument } from "../src/lib/parser/monoprix-pdf";
 import { extractPackageMetrics } from "../src/lib/parser/normalize";
@@ -231,6 +235,103 @@ function buildAmazonZipFixture(): Uint8Array {
   });
 }
 
+function buildAmazonPdfFixture(): ExtractedPdfDocument {
+  const items: PdfTextItem[] = [
+    { str: "Facture", x: 516, y: 802, width: 40 },
+    { str: "Payé", x: 342, y: 760, width: 24 },
+    { str: "Référence de paiement 3kB6B4IbOEBU1JboDTpn", x: 342, y: 745, width: 150 },
+    { str: "Vendu par ProTrade Demo GmbH", x: 342, y: 732, width: 140 },
+    { str: "Date de la facture/Date de la livraison", x: 344, y: 690, width: 130 },
+    { str: "07 décembre 2026", x: 480, y: 690, width: 70 },
+    { str: "Numéro de la facture", x: 344, y: 677, width: 90 },
+    { str: "DE6004SK15TEST", x: 480, y: 677, width: 70 },
+    { str: "Total à payer", x: 344, y: 663, width: 60 },
+    { str: "54,90 €", x: 480, y: 663, width: 35 },
+    { str: "JEAN DUPONT", x: 63, y: 684, width: 80 },
+    { str: "12 RUE DEMO", x: 63, y: 671, width: 80 },
+    {
+      str: "Veuillez contacter le Service Client en visitant le lien suivant: www.amazon.fr/contact-us",
+      x: 34,
+      y: 606,
+      width: 300,
+    },
+    { str: "Date de la commande", x: 35, y: 439, width: 90 },
+    { str: "05 décembre 2026", x: 154, y: 439, width: 70 },
+    { str: "Numéro de la commande", x: 35, y: 426, width: 100 },
+    { str: "406-0800588-8827529", x: 154, y: 426, width: 90 },
+    { str: "Détails de la facture", x: 38, y: 382, width: 90 },
+    { str: "Description", x: 38, y: 361, width: 60 },
+    { str: "Qté", x: 309, y: 361, width: 20 },
+    { str: "Prix Unitaire", x: 345, y: 361, width: 50 },
+    { str: "Taux TVA", x: 411, y: 361, width: 40 },
+    { str: "Prix Unitaire", x: 469, y: 361, width: 50 },
+    { str: "Total", x: 538, y: 361, width: 25 },
+    // Product 1 (with continuation line & ASIN)
+    { str: "ARTECSIS® Casier à Bouteilles pour 36 Bouteilles, Étagère à Vin, Range", x: 38, y: 330, width: 250 },
+    { str: "1", x: 317, y: 330, width: 8 },
+    { str: "52,04 €", x: 363, y: 330, width: 32 },
+    { str: "5,5 %", x: 426, y: 330, width: 24 },
+    { str: "54,90 €", x: 487, y: 330, width: 32 },
+    { str: "54,90 €", x: 532, y: 330, width: 32 },
+    { str: "Bouteille en Plastique Gris Granite", x: 38, y: 316, width: 140 },
+    { str: "ASIN: B071GL49J6", x: 38, y: 303, width: 80 },
+    // Shipping row
+    { str: "Frais d'expédition", x: 38, y: 282, width: 70 },
+    { str: "0,00 €", x: 367, y: 282, width: 28 },
+    { str: "0,00 €", x: 491, y: 282, width: 28 },
+    { str: "0,00 €", x: 536, y: 282, width: 28 },
+    { str: "Facture Total", x: 298, y: 259, width: 60 },
+    { str: "54,90 €", x: 523, y: 259, width: 35 },
+  ];
+
+  const lines = [
+    "Facture",
+    "Vendu par ProTrade Demo GmbH",
+    "Date de la facture/Date de la livraison 07 décembre 2026",
+    "Numéro de la facture DE6004SK15TEST",
+    "JEAN DUPONT",
+    "12 RUE DEMO",
+    "Total à payer 54,90 €",
+    "Veuillez contacter le Service Client en visitant le lien suivant: www.amazon.fr/contact-us",
+    "Date de la commande 05 décembre 2026",
+    "Numéro de la commande 406-0800588-8827529",
+    "Facture Total 54,90 €",
+  ];
+
+  return { pages: [{ pageNumber: 1, items, lines }], allLines: lines };
+}
+
+function buildAmazonMultiItemPdfFixture(): ExtractedPdfDocument {
+  const items: PdfTextItem[] = [
+    { str: "Description", x: 38, y: 400, width: 60 },
+    { str: "Volvic Pack de 6 x 1,5L", x: 38, y: 370, width: 120 },
+    { str: "2", x: 317, y: 370, width: 8 },
+    { str: "3,88 €", x: 363, y: 370, width: 30 },
+    { str: "5,5 %", x: 426, y: 370, width: 24 },
+    { str: "4,09 €", x: 487, y: 370, width: 30 },
+    { str: "8,18 €", x: 532, y: 370, width: 30 },
+    { str: "ASIN: B09VOLVIC6", x: 38, y: 356, width: 80 },
+    { str: "Remise Prévoyez et Économisez", x: 38, y: 338, width: 130 },
+    { str: "-0,78 €", x: 363, y: 338, width: 30 },
+    { str: "-0,82 €", x: 532, y: 338, width: 30 },
+    { str: "Frais d'expédition", x: 38, y: 315, width: 70 },
+    { str: "2,49 €", x: 367, y: 315, width: 28 },
+    { str: "2,99 €", x: 491, y: 315, width: 28 },
+    { str: "2,99 €", x: 536, y: 315, width: 28 },
+    { str: "Facture Total", x: 298, y: 285, width: 60 },
+    { str: "10,35 €", x: 523, y: 285, width: 35 },
+  ];
+  const lines = [
+    "www.amazon.fr/contact-us",
+    "Date de la commande 10 novembre 2026",
+    "Numéro de la commande 405-9999999-8888888",
+    "Numéro de la facture FR600TEST999",
+    "Vendu par Amazon EU S.à r.l.",
+    "Facture Total 10,35 €",
+  ];
+  return { pages: [{ pageNumber: 1, items, lines }], allLines: lines };
+}
+
 async function main() {
   console.log("1. Testing Carrefour & Monoprix PDF parsers with deterministic fixtures...");
 
@@ -337,6 +438,52 @@ async function main() {
   assert.equal(volvicAmz.unitType, "L");
   console.log("  OK Amazon GDPR ZIP/CSV parser verified");
 
+  console.log("2b. Testing Amazon.fr PDF invoice parser...");
+  const amzPdf1 = parseAmazonFromDocument(buildAmazonPdfFixture(), "invoice.pdf");
+  assert.equal(amzPdf1.retailer, "amazon");
+  assert.equal(amzPdf1.externalId, "amazon-inv-DE6004SK15TEST");
+  assert.equal(amzPdf1.ticketKey, "406-0800588-8827529");
+  assert.equal(amzPdf1.totalPaid, 54.9);
+  assert.equal(amzPdf1.extraFees, 0);
+  assert.equal(amzPdf1.items.length, 1);
+  assert.equal(amzPdf1.items[0].externalCode, "B071GL49J6");
+  assert.equal(amzPdf1.items[0].vatRate, 5.5);
+  assert.ok(
+    amzPdf1.items[0].rawLabel.includes("Bouteille en Plastique Gris Granite") &&
+      !amzPdf1.items[0].rawLabel.includes("ASIN:")
+  );
+  assert.ok(!amzPdf1.rawText.includes("JEAN DUPONT"), "Customer name must not be stored");
+  assert.ok(!amzPdf1.rawText.includes("12 RUE DEMO"), "Address must not be stored");
+
+  const amzPdf2 = parseAmazonFromDocument(
+    buildAmazonMultiItemPdfFixture(),
+    "invoice-multi.pdf"
+  );
+  assert.equal(amzPdf2.items.length, 1);
+  assert.equal(amzPdf2.items[0].externalCode, "B09VOLVIC6");
+  assert.equal(amzPdf2.items[0].immediateDiscount, 0.82);
+  assert.equal(amzPdf2.items[0].netTotalPrice, 7.36);
+  assert.equal(amzPdf2.items[0].volumeL, 18);
+  assert.equal(amzPdf2.extraFees, 2.99);
+  assert.equal(amzPdf2.totalPaid, 10.35);
+
+  const realInvoicePath = path.join(process.cwd(), "invoice.pdf");
+  if (fs.existsSync(realInvoicePath)) {
+    const realBuf = fs.readFileSync(realInvoicePath);
+    const realAmz = await parseReceiptPdf(realBuf, "invoice.pdf");
+    assert.equal(realAmz.retailer, "amazon");
+    assert.equal(realAmz.ticketKey, "406-0800588-8827529");
+    assert.equal(realAmz.externalId, "amazon-inv-DE6004SK15OO1U");
+    assert.equal(realAmz.items.length, 1);
+    assert.equal(realAmz.items[0].externalCode, "B071GL49J6");
+    assert.equal(realAmz.items[0].vatRate, 5.5);
+    assert.equal(realAmz.totalPaid, 54.9);
+    assert.ok(!realAmz.rawText.includes("GALLIENI"), "Address must not be stored");
+    assert.ok(!realAmz.rawText.includes("3kB6B4IbOEBU1JboDTpn"), "Payment ref must not be stored");
+    console.log("  OK real invoice.pdf auto-detected & parsed cleanly");
+  }
+  console.log("  OK Amazon PDF parser verified");
+
   console.log("3. Testing DB insertion, Amazon import API preview/import/dedup, and ASIN grouping...");
   await ensureDbInitialized();
 
@@ -347,6 +494,20 @@ async function main() {
   const dupPdf = await insertParsedReceiptIfNew(c1, "local_seed");
   assert.equal(dupPdf.inserted, false);
   assert.equal(dupPdf.skipped, true);
+
+  // Test inserting & deduplicating Amazon PDF invoice, then clean up before backup count checks
+  const amzPdfIns = await insertParsedReceiptIfNew(amzPdf1, "pdf_upload");
+  assert.equal(amzPdfIns.inserted, true);
+  assert.ok(amzPdfIns.receiptId !== null);
+  const amzPdfDup = await insertParsedReceiptIfNew(amzPdf1, "pdf_upload");
+  assert.equal(amzPdfDup.inserted, false);
+  assert.equal(amzPdfDup.skipped, true);
+  await deleteReceiptRoute(
+    new NextRequest(`http://localhost:3000/api/receipts/${amzPdfIns.receiptId}`, {
+      method: "DELETE",
+    }),
+    { params: Promise.resolve({ id: String(amzPdfIns.receiptId) }) }
+  );
 
   // Preview Amazon ZIP via API
   const previewFd = new FormData();

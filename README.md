@@ -11,9 +11,10 @@ Application web **Next.js (App Router) + PostgreSQL (Drizzle ORM)** pour central
 
 ## Fonctionnalités
 
-- **Import PDF auto-détecté (Carrefour & Monoprix)** :
+- **Import PDF auto-détecté (Carrefour · Monoprix · Amazon)** :
   - **Carrefour** : extraction du magasin, articles, poids vrac (`€/kg`), remises immédiates, cagnotte -10% Club et masquage automatique du numéro de carte de fidélité.
   - **Monoprix.fr Courses** : extraction du tableau multi-lignes, promos unitaires, répartition au prorata de la **remise abonnement M+ (-10%)** sur chaque produit, calcul des prix au kg/L, frais de préparation/consignes séparés, et masquage des données personnelles.
+  - **Amazon.fr (Factures PDF)** : depuis *Vos commandes → Facture*, glissez-déposez directement vos factures PDF Amazon (`invoice.pdf`) : extraction des articles, ASIN, TVA, remises, frais d'expédition séparés et exclusion de toute donnée personnelle (nom, adresse, référence de paiement).
 - **Import en masse Amazon (Export RGPD officiel `.zip` ou `.csv`)** :
   - Décompression du `.zip` directement dans le navigateur (compatibilité Vercel Hobby).
   - Aperçu interactif avant import avec filtre par date, recherche produit/commande et sélection/décochage.
@@ -32,9 +33,10 @@ Application web **Next.js (App Router) + PostgreSQL (Drizzle ORM)** pour central
 
 ---
 
-## Importer vos achats Amazon (Export RGPD officiel)
+## Importer vos achats Amazon (Facture PDF ou Export RGPD)
 
-Amazon ne propose pas de téléchargement direct de rapports CSV dans la page « Vos commandes » classique, mais fournit un export complet et gratuit via son portail de confidentialité (**RGPD — Demander mes données**).
+- **Au fil de l'eau (le plus simple)** : sur **amazon.fr → Vos commandes → Facture**, téléchargez la facture PDF et déposez-la directement dans **Importer des achats → PDF (Carrefour · Monoprix · Amazon)**. L'outil reconnaît automatiquement le format Amazon, extrait les articles/ASIN, isole les frais de livraison et ignore vos coordonnées personnelles.
+- **Pour tout votre historique en masse (Export RGPD officiel)** : Amazon fournit également un export complet et gratuit via son portail de confidentialité (**RGPD — Demander mes données**).
 
 ### Mode opératoire pas-à-pas
 
