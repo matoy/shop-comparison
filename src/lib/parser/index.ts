@@ -11,6 +11,12 @@ export type {
   Retailer,
 } from "./carrefour-pdf";
 
+export {
+  parseAmazonGdprFiles,
+  type AmazonParseStats,
+  type AmazonGdprParseResult,
+} from "./amazon-gdpr";
+
 /**
  * Auto-detect whether a PDF buffer is a Monoprix Courses invoice or a Carrefour ticket
  * and parse it accordingly.

@@ -24,7 +24,10 @@ import {
   Lock,
   Swords,
   Percent,
+  ExternalLink,
+  Package,
 } from "lucide-react";
+import type { Retailer } from "@/lib/parser";
 import type {
   AggregatedProduct,
   ReceiptListItem,
@@ -57,14 +60,14 @@ interface DashboardClientProps {
 }
 
 type MainTab = "duel" | "catalog" | "receipts";
-type RetailerFilter = "all" | "carrefour" | "monoprix";
+type RetailerFilter = "all" | Retailer;
 type ProductFilter = "all" | "discounts" | "weighted" | "monoprix";
 type ProductSort = "recent" | "name" | "price_asc" | "most_bought" | "savings";
 type CompareBasis = "net" | "shelf";
 
 function formatStoreBadge(
   storeName: string,
-  retailer: "carrefour" | "monoprix"
+  retailer: Retailer
 ): {
   label: string;
   colorClass: string;
@@ -73,6 +76,12 @@ function formatStoreBadge(
     return {
       label: storeName,
       colorClass: "bg-rose-100 text-rose-800 border-rose-300",
+    };
+  }
+  if (retailer === "amazon") {
+    return {
+      label: storeName,
+      colorClass: "bg-amber-100 text-amber-900 border-amber-300",
     };
   }
   if (/city/i.test(storeName)) {
@@ -391,7 +400,7 @@ export function DashboardClient({
       {
         key: string;
         label: string;
-        retailer: "carrefour" | "monoprix";
+        retailer: Retailer;
         count: number;
       }
     >();
@@ -445,7 +454,7 @@ export function DashboardClient({
                 <h1 className="text-sm sm:text-lg font-bold tracking-tight text-slate-900 truncate">
                   <span className="sm:hidden">Mes Courses</span>
                   <span className="hidden sm:inline">
-                    Mes Courses — Carrefour vs Monoprix
+                    Mes Courses — Carrefour · Monoprix · Amazon
                   </span>
                 </h1>
                 <span
@@ -466,8 +475,8 @@ export function DashboardClient({
                 )}
               </div>
               <p className="hidden sm:block text-xs text-slate-500">
-                Comparez vos prix nets réels (-10% Club Carrefour & -10% remise
-                M+) sur tous vos achats PDF
+                Comparez vos prix nets réels (-10% Club Carrefour, -10% M+
+                Monoprix & remises Amazon)
               </p>
             </div>
           </div>
@@ -493,7 +502,7 @@ export function DashboardClient({
                 className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${refreshing ? "animate-pulse" : ""}`}
               />
               <span className="sm:hidden">Importer</span>
-              <span className="hidden sm:inline">Importer des PDF</span>
+              <span className="hidden sm:inline">Importer des achats</span>
             </button>
 
             {authEnabled && (
@@ -564,7 +573,8 @@ export function DashboardClient({
               {stats.totalReceipts}
             </div>
             <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 whitespace-nowrap">
-              {stats.carrefourCount} CRF · {stats.monoprixCount} MNP
+              {stats.carrefourCount} CRF · {stats.monoprixCount} MNP ·{" "}
+              {stats.amazonCount} AMZ
             </div>
           </div>
 
@@ -591,7 +601,8 @@ export function DashboardClient({
             </div>
             <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 whitespace-nowrap">
               {stats.carrefourSpent.toFixed(0)} € CRF ·{" "}
-              {stats.monoprixSpent.toFixed(0)} € MNP
+              {stats.monoprixSpent.toFixed(0)} € MNP ·{" "}
+              {stats.amazonSpent.toFixed(0)} € AMZ
             </div>
           </div>
 
@@ -638,7 +649,7 @@ export function DashboardClient({
             >
               <Swords className="h-4 w-4" />
               <span>
-                Duel Carrefour vs Monoprix ({comparisons.length})
+                Comparateur multi-enseignes ({comparisons.length})
               </span>
               {suggestions.length > 0 && (
                 <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800">
@@ -752,6 +763,7 @@ export function DashboardClient({
                       ["all", "Toutes"],
                       ["carrefour", "Carrefour"],
                       ["monoprix", "Monoprix"],
+                      ["amazon", "Amazon"],
                     ] as const
                   ).map(([key, label]) => (
                     <button
@@ -764,6 +776,8 @@ export function DashboardClient({
                             ? "bg-rose-600 text-white"
                             : key === "carrefour"
                             ? "bg-blue-600 text-white"
+                            : key === "amazon"
+                            ? "bg-amber-600 text-white"
                             : "bg-slate-900 text-white"
                           : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                       }`}
@@ -812,6 +826,8 @@ export function DashboardClient({
                 {filteredProducts.map((p) => {
                   const isExpanded = expandedProduct === p.key;
                   const isMonoprix = p.retailer === "monoprix";
+                  const isAmazon = p.retailer === "amazon";
+                  const isCarrefour = p.retailer === "carrefour";
                   const ref = getProductRefPrice(p);
                   const draftValue = monoprixDrafts[p.rawLabel] ?? "";
                   const numericManualMonoprix =
@@ -819,7 +835,7 @@ export function DashboardClient({
                       ? Number(draftValue.replace(",", "."))
                       : p.monoprixPrice;
                   const validManualMonoprix =
-                    !isMonoprix &&
+                    isCarrefour &&
                     numericManualMonoprix !== null &&
                     Number.isFinite(numericManualMonoprix) &&
                     numericManualMonoprix > 0
@@ -845,11 +861,31 @@ export function DashboardClient({
                               className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${
                                 isMonoprix
                                   ? "bg-rose-100 text-rose-800 border-rose-200"
+                                  : isAmazon
+                                  ? "bg-amber-100 text-amber-900 border-amber-300"
                                   : "bg-blue-100 text-blue-800 border-blue-200"
                               }`}
                             >
-                              {isMonoprix ? "Monoprix" : "Carrefour"}
+                              {isMonoprix
+                                ? "Monoprix"
+                                : isAmazon
+                                ? "Amazon"
+                                : "Carrefour"}
                             </span>
+                            {isAmazon && p.externalCode && (
+                              <a
+                                href={`https://www.amazon.fr/dp/${encodeURIComponent(
+                                  p.externalCode
+                                )}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Voir la fiche produit sur Amazon.fr"
+                                className="inline-flex items-center gap-0.5 text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200"
+                              >
+                                {p.externalCode}
+                                <ExternalLink className="h-2.5 w-2.5" />
+                              </a>
+                            )}
 
                             {editingNameFor === p.key ? (
                               <div className="flex items-center gap-1.5 w-full sm:w-auto">
@@ -987,6 +1023,8 @@ export function DashboardClient({
                               <div className="text-[11px] text-emerald-700 font-medium">
                                 {isMonoprix
                                   ? "Net après promo / -10% M+"
+                                  : isAmazon
+                                  ? "Net après remise / coupon"
                                   : "Net après remise / Club"}
                               </div>
                             )}
@@ -1019,7 +1057,7 @@ export function DashboardClient({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-                          {!isMonoprix && (
+                          {isCarrefour && (
                             <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
                               <span className="text-xs font-semibold text-slate-600">
                                 Prix Monop :
@@ -1149,7 +1187,11 @@ export function DashboardClient({
                                   P.U. affiché
                                 </th>
                                 <th className="text-right py-1.5 px-3">
-                                  {isMonoprix ? "Promos / M+" : "Remises / Club"}
+                                  {isMonoprix
+                                    ? "Promos / M+"
+                                    : isAmazon
+                                    ? "Remises / Coupons"
+                                    : "Remises / Club"}
                                 </th>
                                 <th className="text-right py-1.5 px-3">
                                   Net unitaire
@@ -1237,6 +1279,8 @@ export function DashboardClient({
                 const activeClass =
                   opt.retailer === "monoprix"
                     ? "bg-rose-600 text-white"
+                    : opt.retailer === "amazon"
+                    ? "bg-amber-600 text-white"
                     : /city/i.test(opt.label)
                     ? "bg-lime-600 text-white"
                     : "bg-blue-600 text-white";
@@ -1260,8 +1304,8 @@ export function DashboardClient({
             {filteredReceipts.length === 0 ? (
               <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-slate-500 text-sm">
                 Aucun document trouvé. Cliquez sur{" "}
-                <strong>Importer des PDF</strong> pour ajouter vos tickets
-                Carrefour ou factures Monoprix.
+                <strong>Importer des achats</strong> pour ajouter vos tickets
+                Carrefour, factures Monoprix ou commandes Amazon.
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1322,9 +1366,16 @@ export function DashboardClient({
                               {r.loyaltyCredited.toFixed(2)} € Club Carrefour
                             </div>
                           )}
+                          {r.retailer === "amazon" && r.extraFees > 0 && (
+                            <div className="text-slate-500 font-medium flex items-center gap-1">
+                              <Package className="h-3 w-3" />
+                              Livraison : +{r.extraFees.toFixed(2)} €
+                            </div>
+                          )}
                           {r.totalImmediateDiscount === 0 &&
                             r.globalDiscount === 0 &&
-                            r.loyaltyCredited === 0 && (
+                            r.loyaltyCredited === 0 &&
+                            !(r.retailer === "amazon" && r.extraFees > 0) && (
                               <span className="text-slate-400">
                                 Voir le détail →
                               </span>

@@ -1,22 +1,48 @@
-# Mes Courses — Comparateur Carrefour vs Monoprix
+# Mes Courses — Comparateur Carrefour · Monoprix · Amazon
 
-Application web **Next.js (App Router) + PostgreSQL (Drizzle ORM)** pour centraliser vos **tickets de caisse Carrefour** et vos **factures PDF Monoprix Courses** afin de comparer vos prix réels (remises immédiates, -10% Club Carrefour et -10% remise abonnement M+ inclus).
+Application web **Next.js (App Router) + PostgreSQL (Drizzle ORM)** pour centraliser vos **tickets de caisse Carrefour**, vos **factures PDF Monoprix Courses** et vos **commandes Amazon (Export RGPD)** afin de comparer vos prix nets réels (remises immédiates, -10% Club Carrefour, -10% abonnement M+ et coupons/remises Amazon inclus).
 
 ## Fonctionnalités
 
 - **Import PDF auto-détecté (Carrefour & Monoprix)** :
   - **Carrefour** : extraction du magasin, articles, poids vrac (`€/kg`), remises immédiates, cagnotte -10% Club et masquage automatique du numéro de carte de fidélité.
   - **Monoprix.fr Courses** : extraction du tableau multi-lignes, promos unitaires, répartition au prorata de la **remise abonnement M+ (-10%)** sur chaque produit, calcul des prix au kg/L, frais de préparation/consignes séparés, et masquage des données personnelles.
-  - Déduplication automatique pour ne jamais réimporter un ticket ou une facture déjà en base.
-- **Duel Carrefour vs Monoprix** :
-  - Associez les produits équivalents entre enseignes (avec suggestions automatiques en 1 clic), comparez à l'unité ou au **kg / litre**, et voyez instantanément où chaque produit coûte le moins cher.
+- **Import en masse Amazon (Export RGPD officiel `.zip` ou `.csv`)** :
+  - Décompression du `.zip` directement dans le navigateur (compatibilité Vercel Hobby).
+  - Aperçu interactif avant import avec filtre par date, recherche produit/commande et sélection/décochage.
+  - Exclusion automatique des commandes **annulées**, des devises **hors EUR**, et des **articles retournés** (`Retail.OrdersReturned.*.csv`).
+  - Déduplication stricte par numéro de commande (`amazon-<Order ID>`) : les commandes déjà importées sont automatiquement marquées « Déjà en base » et ignorées lors des imports ultérieurs.
+  - Regroupement par **ASIN** dans le catalogue et lien direct vers la fiche `amazon.fr/dp/<ASIN>`.
+- **Comparateur multi-enseignes (Carrefour vs Monoprix vs Amazon)** :
+  - Associez les produits équivalents entre 2 ou 3 enseignes (avec suggestions automatiques sur toutes les paires), comparez à l'unité ou au **kg / litre**, et identifiez l'enseigne la moins chère.
 - **Catalogue & Recherche unifiée** :
-  - Recherche instantanée multi-mots insensible aux accents et abréviations Carrefour (`ORAN` → `ORANGE`, `S/LACT` → `SANS LACTOSE`, `DCH` → `DOUCHE`, etc.) avec filtre par enseigne.
-- **Mes Tickets & Factures** :
-  - Historique chronologique par magasin (Carrefour Market, Carrefour City, Paris Auteuil, Monoprix.fr Courses...) avec détail complet.
+  - Recherche instantanée multi-mots insensible aux accents, ASIN et abréviations Carrefour (`ORAN` → `ORANGE`, `S/LACT` → `SANS LACTOSE`, `DCH` → `DOUCHE`, etc.) avec filtre par enseigne.
+- **Mes Tickets, Factures & Commandes** :
+  - Historique chronologique par enseigne et magasin avec détail complet des remises et frais de livraison.
 - **Sauvegarde & Restauration compressée (`.json.gz`)** :
-  - Export complet de la base (tickets, articles, notes, duels, suggestions ignorées, texte masqué) compressé en `.json.gz`.
+  - Export complet de la base (documents, articles + ASIN, notes, duels 3 enseignes, suggestions ignorées, texte anonymisé) compressé en `.json.gz`.
   - Import avec aperçu préalable (*dry-run*), mode **Fusion** (sans perte) ou **Remplacement complet**.
+
+---
+
+## Importer vos achats Amazon (Export RGPD officiel)
+
+Amazon ne propose pas de téléchargement direct de rapports CSV dans la page « Vos commandes » classique, mais fournit un export complet et gratuit via son portail de confidentialité (**RGPD — Demander mes données**).
+
+### Mode opératoire pas-à-pas
+
+1. Connectez-vous à votre compte sur **[amazon.fr](https://www.amazon.fr)**.
+2. Ouvrez **Compte et listes** → **Votre compte**, puis cliquez sur **Demander mes données** dans la section *Gérer vos données* (ou accédez à `https://www.amazon.fr/hz/privacy-central/data-requests/preview.html`).
+3. Dans le menu déroulant *« Sélectionnez les données que vous souhaitez recevoir »*, choisissez uniquement **Vos commandes** *(évite de générer une archive géante inutile et accélère le traitement)*.
+4. Cliquez sur **Envoyer la demande**, puis **cliquez sur le lien de confirmation** reçu par e-mail.
+5. Amazon prépare l'archive (généralement entre quelques heures et 1–3 jours) et vous envoie un lien de téléchargement. Téléchargez le fichier `.zip`.
+6. Dans **Mes Courses**, cliquez sur **Importer des achats** → onglet **Amazon (Export RGPD)** :
+   - Déposez directement l'archive `.zip` (ou les fichiers `Retail.OrderHistory.*.csv` / `Retail.OrdersReturned.*.csv` extraits).
+   - Seuls les fichiers utiles sont lus localement dans votre navigateur (aucune adresse postale, nom de destinataire ni numéro de carte bancaire n'est enregistré en base).
+   - Utilisez les filtres de l'aperçu (date *Depuis le*, recherche, cases à cocher) puis cliquez sur **Importer**.
+7. **Imports réguliers ultérieurs** : lorsque vous refaites une demande RGPD quelques semaines/mois plus tard, redéposez simplement la nouvelle archive `.zip`. Toutes les commandes déjà importées sont automatiquement détectées comme **« Déjà en base »** et ignorées sans créer de doublons.
+
+---
 
 ## Démarrage en local
 
@@ -34,10 +60,27 @@ Sans variable `DATABASE_URL`, l'application démarre automatiquement avec **PGli
    - `DATABASE_URL` : votre URL PostgreSQL Neon (`postgresql://...`).
    - `APP_PASSWORD` : mot de passe pour verrouiller l'accès à l'interface web.
    - `AUTH_SECRET` *(optionnel)* : chaîne aléatoire pour signer les cookies de session.
-3. Déployez sur Vercel : les tables PostgreSQL sont créées/migrées automatiquement au premier démarrage.
+3. Déployez sur Vercel : les tables et colonnes PostgreSQL sont créées/migrées automatiquement au premier démarrage.
 
-## Vérification
+## Workflow Git & CI/CD (GitHub Actions)
+
+Le dépôt utilise un workflow automatisé [`.github/workflows/ci-dev-to-main.yml`](.github/workflows/ci-dev-to-main.yml) :
+
+1. Tout développement est commité et poussé sur la branche `dev`.
+2. À chaque `push` sur `dev` (et sur les Pull Requests vers `main`), la CI exécute :
+   - `npx tsc --noEmit` (vérification TypeScript)
+   - `npm run verify:parser` (tests unitaires & API autonomes sur PGlite temporaire : Carrefour, Monoprix, Amazon RGPD, duels 3 enseignes, backup `.json.gz`)
+   - `npm run build` (build Next.js complet)
+3. Si la CI réussit sur `dev`, le workflow crée automatiquement une PR `dev → main` (si elle n'existe pas déjà) et déclenche son **auto-merge** (en conservant la branche `dev`).
+
+### Prérequis de configuration GitHub (une seule fois)
+- **Settings → Actions → General → Workflow permissions** : cochez *Read and write permissions* et *Allow GitHub Actions to create and approve pull requests*.
+- **Settings → General → Pull Requests** : cochez *Allow auto-merge*.
+
+## Vérification locale
 
 ```bash
+npx tsc --noEmit
 npm run verify:parser
+npm run build
 ```

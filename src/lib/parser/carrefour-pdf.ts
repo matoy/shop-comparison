@@ -6,12 +6,13 @@ import {
 } from "./normalize";
 import { extractPdfDocument, type ExtractedPdfDocument } from "./pdf-text";
 
-export type Retailer = "carrefour" | "monoprix";
+export type Retailer = "carrefour" | "monoprix" | "amazon";
 
 export interface ParsedReceiptItem {
   lineIndex: number;
   rawLabel: string;
   normalizedLabel: string;
+  externalCode?: string | null;
   vatRate: number | null;
   quantity: number;
   unitPrice: number;

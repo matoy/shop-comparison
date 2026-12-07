@@ -47,6 +47,7 @@ const SCHEMA_STATEMENTS = [
     line_index INTEGER NOT NULL,
     raw_label TEXT NOT NULL,
     normalized_label TEXT NOT NULL,
+    external_code TEXT,
     vat_rate NUMERIC(5, 2),
     quantity NUMERIC(10, 3) NOT NULL,
     unit_price NUMERIC(10, 2) NOT NULL,
@@ -61,6 +62,7 @@ const SCHEMA_STATEMENTS = [
     net_price_per_kg_or_l NUMERIC(10, 2),
     unit_type TEXT
   )`,
+  `ALTER TABLE receipt_items ADD COLUMN IF NOT EXISTS external_code TEXT`,
   `CREATE TABLE IF NOT EXISTS product_notes (
     id SERIAL PRIMARY KEY,
     raw_label TEXT NOT NULL UNIQUE,
@@ -87,11 +89,16 @@ const SCHEMA_STATEMENTS = [
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_comparison_link_unique ON product_comparison_links(comparison_id, retailer, raw_label)`,
   `CREATE TABLE IF NOT EXISTS dismissed_comparison_suggestions (
     id SERIAL PRIMARY KEY,
+    retailer_a TEXT NOT NULL DEFAULT 'carrefour',
     carrefour_label TEXT NOT NULL,
+    retailer_b TEXT NOT NULL DEFAULT 'monoprix',
     monoprix_label TEXT NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT NOW()
   )`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS idx_dismissed_suggestion_unique ON dismissed_comparison_suggestions(carrefour_label, monoprix_label)`,
+  `ALTER TABLE dismissed_comparison_suggestions ADD COLUMN IF NOT EXISTS retailer_a TEXT NOT NULL DEFAULT 'carrefour'`,
+  `ALTER TABLE dismissed_comparison_suggestions ADD COLUMN IF NOT EXISTS retailer_b TEXT NOT NULL DEFAULT 'monoprix'`,
+  `DROP INDEX IF EXISTS idx_dismissed_suggestion_unique`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_dismissed_suggestion_pair_unique ON dismissed_comparison_suggestions(retailer_a, carrefour_label, retailer_b, monoprix_label)`,
   `CREATE TABLE IF NOT EXISTS sync_settings (
     id SERIAL PRIMARY KEY,
     key TEXT NOT NULL UNIQUE,
@@ -100,6 +107,7 @@ const SCHEMA_STATEMENTS = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_receipt_items_receipt_id ON receipt_items(receipt_id)`,
   `CREATE INDEX IF NOT EXISTS idx_receipt_items_raw_label ON receipt_items(raw_label)`,
+  `CREATE INDEX IF NOT EXISTS idx_receipt_items_external_code ON receipt_items(external_code)`,
   `CREATE INDEX IF NOT EXISTS idx_receipts_purchase_date ON receipts(purchase_date DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_receipts_retailer ON receipts(retailer)`,
 ];

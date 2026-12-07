@@ -12,6 +12,7 @@ import {
   Search,
   ArrowRightLeft,
   Trophy,
+  ExternalLink,
 } from "lucide-react";
 import type { AggregatedProduct } from "@/lib/db/receipt-service";
 import type {
@@ -19,6 +20,7 @@ import type {
   ProductComparisonView,
   SuggestedComparisonMatch,
 } from "@/lib/db/comparison-service";
+import type { Retailer } from "@/lib/parser";
 import { stripAccents } from "@/lib/parser/normalize";
 
 interface DuelComparisonTabProps {
@@ -32,8 +34,69 @@ interface DuelComparisonTabProps {
   onComparisonsChanged: () => void;
 }
 
-type WinnerFilter = "all" | "carrefour" | "monoprix" | "incomplete";
+type WinnerFilter = "all" | "carrefour" | "monoprix" | "amazon" | "incomplete";
 type DuelSort = "savings_pct" | "savings_abs" | "name";
+
+const RETAILER_META: Record<
+  Retailer,
+  {
+    short: string;
+    name: string;
+    badgeClass: string;
+    cardWinnerClass: string;
+    titleClass: string;
+    pillWinnerClass: string;
+    pickerBorderClass: string;
+    pickerCheckedClass: string;
+    subtextClass: string;
+  }
+> = {
+  carrefour: {
+    short: "CRF",
+    name: "Carrefour",
+    badgeClass: "bg-blue-100 text-blue-800",
+    cardWinnerClass: "bg-blue-50/80 border-blue-300",
+    titleClass: "text-blue-800",
+    pillWinnerClass: "bg-blue-600 text-white",
+    pickerBorderClass: "border-blue-200 bg-blue-50/30",
+    pickerCheckedClass: "bg-blue-100 border-blue-300 text-blue-950",
+    subtextClass: "text-blue-700",
+  },
+  monoprix: {
+    short: "MNP",
+    name: "Monoprix",
+    badgeClass: "bg-rose-100 text-rose-800",
+    cardWinnerClass: "bg-rose-50/80 border-rose-300",
+    titleClass: "text-rose-800",
+    pillWinnerClass: "bg-rose-600 text-white",
+    pickerBorderClass: "border-rose-200 bg-rose-50/30",
+    pickerCheckedClass: "bg-rose-100 border-rose-300 text-rose-950",
+    subtextClass: "text-rose-700",
+  },
+  amazon: {
+    short: "AMZ",
+    name: "Amazon",
+    badgeClass: "bg-amber-100 text-amber-900",
+    cardWinnerClass: "bg-amber-50/80 border-amber-300",
+    titleClass: "text-amber-900",
+    pillWinnerClass: "bg-amber-600 text-white",
+    pickerBorderClass: "border-amber-200 bg-amber-50/30",
+    pickerCheckedClass: "bg-amber-100 border-amber-300 text-amber-950",
+    subtextClass: "text-amber-800",
+  },
+};
+
+function formatSuggestionPrice(
+  product: AggregatedProduct,
+  mode: CompareMode
+): string {
+  if (mode === "per_kg_or_l" && product.lastNetPricePerKgOrL !== null) {
+    return `${product.lastNetPricePerKgOrL.toFixed(2)} €/${
+      product.unitType === "L" ? "L" : "kg"
+    }`;
+  }
+  return `${product.lastNetUnitPrice.toFixed(2)} €`;
+}
 
 export function DuelComparisonTab({
   comparisons,
@@ -56,8 +119,10 @@ export function DuelComparisonTab({
   const [duelMode, setDuelMode] = useState<CompareMode>("unit");
   const [carrefourSearch, setCarrefourSearch] = useState("");
   const [monoprixSearch, setMonoprixSearch] = useState("");
+  const [amazonSearch, setAmazonSearch] = useState("");
   const [selectedCarrefour, setSelectedCarrefour] = useState<string[]>([]);
   const [selectedMonoprix, setSelectedMonoprix] = useState<string[]>([]);
+  const [selectedAmazon, setSelectedAmazon] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [showAllSuggestions, setShowAllSuggestions] = useState(false);
@@ -70,8 +135,12 @@ export function DuelComparisonTab({
     () => products.filter((p) => p.retailer === "monoprix"),
     [products]
   );
+  const amazonProducts = useMemo(
+    () => products.filter((p) => p.retailer === "amazon"),
+    [products]
+  );
 
-  // Open creator automatically if user clicked "Comparer en duel" from Catalog
+  // Open creator automatically if user clicked "Duel" from Catalog
   useEffect(() => {
     if (!preselectedProduct) return;
     setEditingId(null);
@@ -79,21 +148,37 @@ export function DuelComparisonTab({
     setDuelMode(
       preselectedProduct.lastPricePerKgOrL !== null ? "per_kg_or_l" : "unit"
     );
-    if (preselectedProduct.retailer === "carrefour") {
-      setSelectedCarrefour([preselectedProduct.rawLabel]);
-      setSelectedMonoprix([]);
-      setCarrefourSearch("");
-      setMonoprixSearch(
-        preselectedProduct.rawLabel.split(" ").slice(0, 2).join(" ")
-      );
-    } else {
-      setSelectedMonoprix([preselectedProduct.rawLabel]);
-      setSelectedCarrefour([]);
-      setMonoprixSearch("");
-      setCarrefourSearch(
-        preselectedProduct.rawLabel.split(" ").slice(0, 2).join(" ")
-      );
-    }
+    const seedQuery = preselectedProduct.rawLabel
+      .split(" ")
+      .slice(0, 2)
+      .join(" ");
+
+    setSelectedCarrefour(
+      preselectedProduct.retailer === "carrefour"
+        ? [preselectedProduct.rawLabel]
+        : []
+    );
+    setSelectedMonoprix(
+      preselectedProduct.retailer === "monoprix"
+        ? [preselectedProduct.rawLabel]
+        : []
+    );
+    setSelectedAmazon(
+      preselectedProduct.retailer === "amazon"
+        ? [preselectedProduct.rawLabel]
+        : []
+    );
+
+    setCarrefourSearch(
+      preselectedProduct.retailer === "carrefour" ? "" : seedQuery
+    );
+    setMonoprixSearch(
+      preselectedProduct.retailer === "monoprix" ? "" : seedQuery
+    );
+    setAmazonSearch(
+      preselectedProduct.retailer === "amazon" ? "" : seedQuery
+    );
+
     setModalOpen(true);
     onClearPreselected?.();
   }, [preselectedProduct, onClearPreselected]);
@@ -104,8 +189,10 @@ export function DuelComparisonTab({
     setDuelMode("unit");
     setSelectedCarrefour([]);
     setSelectedMonoprix([]);
+    setSelectedAmazon([]);
     setCarrefourSearch("");
     setMonoprixSearch("");
+    setAmazonSearch("");
     setModalOpen(true);
   }
 
@@ -115,15 +202,19 @@ export function DuelComparisonTab({
     setDuelMode(comp.compareMode);
     setSelectedCarrefour(comp.carrefourLabels);
     setSelectedMonoprix(comp.monoprixLabels);
+    setSelectedAmazon(comp.amazonLabels);
     setCarrefourSearch("");
     setMonoprixSearch("");
+    setAmazonSearch("");
     setModalOpen(true);
   }
 
   async function handleSaveDuel() {
     if (
       !duelName.trim() ||
-      (selectedCarrefour.length === 0 && selectedMonoprix.length === 0)
+      (selectedCarrefour.length === 0 &&
+        selectedMonoprix.length === 0 &&
+        selectedAmazon.length === 0)
     ) {
       return;
     }
@@ -142,6 +233,7 @@ export function DuelComparisonTab({
           compareMode: duelMode,
           carrefourLabels: selectedCarrefour,
           monoprixLabels: selectedMonoprix,
+          amazonLabels: selectedAmazon,
         }),
       });
       if (res.ok) {
@@ -154,17 +246,63 @@ export function DuelComparisonTab({
   }
 
   async function handleAcceptSuggestion(s: SuggestedComparisonMatch) {
-    const key = `${s.carrefourProduct.rawLabel}::${s.monoprixProduct.rawLabel}`;
+    const key = `${s.retailerA}:${s.productA.rawLabel}::${s.retailerB}:${s.productB.rawLabel}`;
     setBusyKey(key);
     try {
+      if (s.targetComparisonId !== null) {
+        const existing = comparisons.find(
+          (c) => c.id === s.targetComparisonId
+        );
+        if (existing) {
+          const nextCarrefour = new Set(existing.carrefourLabels);
+          const nextMonoprix = new Set(existing.monoprixLabels);
+          const nextAmazon = new Set(existing.amazonLabels);
+          for (const item of [
+            { r: s.retailerA, l: s.productA.rawLabel },
+            { r: s.retailerB, l: s.productB.rawLabel },
+          ]) {
+            if (item.r === "carrefour") nextCarrefour.add(item.l);
+            else if (item.r === "monoprix") nextMonoprix.add(item.l);
+            else nextAmazon.add(item.l);
+          }
+
+          const res = await fetch(`/api/comparisons/${existing.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              carrefourLabels: Array.from(nextCarrefour),
+              monoprixLabels: Array.from(nextMonoprix),
+              amazonLabels: Array.from(nextAmazon),
+            }),
+          });
+          if (res.ok) {
+            onComparisonsChanged();
+          }
+          return;
+        }
+      }
+
+      const carrefourLabels: string[] = [];
+      const monoprixLabels: string[] = [];
+      const amazonLabels: string[] = [];
+      for (const item of [
+        { r: s.retailerA, l: s.productA.rawLabel },
+        { r: s.retailerB, l: s.productB.rawLabel },
+      ]) {
+        if (item.r === "carrefour") carrefourLabels.push(item.l);
+        else if (item.r === "monoprix") monoprixLabels.push(item.l);
+        else amazonLabels.push(item.l);
+      }
+
       const res = await fetch("/api/comparisons", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: s.suggestedName,
           compareMode: s.recommendedMode,
-          carrefourLabels: [s.carrefourProduct.rawLabel],
-          monoprixLabels: [s.monoprixProduct.rawLabel],
+          carrefourLabels,
+          monoprixLabels,
+          amazonLabels,
         }),
       });
       if (res.ok) {
@@ -176,15 +314,17 @@ export function DuelComparisonTab({
   }
 
   async function handleDismissSuggestion(s: SuggestedComparisonMatch) {
-    const key = `${s.carrefourProduct.rawLabel}::${s.monoprixProduct.rawLabel}`;
+    const key = `${s.retailerA}:${s.productA.rawLabel}::${s.retailerB}:${s.productB.rawLabel}`;
     setBusyKey(key);
     try {
       const res = await fetch("/api/comparisons/dismiss", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          carrefourLabel: s.carrefourProduct.rawLabel,
-          monoprixLabel: s.monoprixProduct.rawLabel,
+          retailerA: s.retailerA,
+          labelA: s.productA.rawLabel,
+          retailerB: s.retailerB,
+          labelB: s.productB.rawLabel,
         }),
       });
       if (res.ok) {
@@ -228,33 +368,52 @@ export function DuelComparisonTab({
   const summary = useMemo(() => {
     let carrefourWins = 0;
     let monoprixWins = 0;
+    let amazonWins = 0;
     let ties = 0;
     let totalCarrefourBasket = 0;
     let totalMonoprixBasket = 0;
+    let totalAmazonBasket = 0;
     let totalBestBasket = 0;
+    let totalWorstBasket = 0;
 
     for (const c of comparisons) {
       const res = compareBasis === "net" ? c.net : c.shelf;
       if (res.winner === "carrefour") carrefourWins++;
       else if (res.winner === "monoprix") monoprixWins++;
+      else if (res.winner === "amazon") amazonWins++;
       else if (res.winner === "tie") ties++;
 
-      if (res.carrefourPrice !== null && res.monoprixPrice !== null) {
+      if (res.carrefourPrice !== null) {
         totalCarrefourBasket += res.carrefourPrice;
+      }
+      if (res.monoprixPrice !== null) {
         totalMonoprixBasket += res.monoprixPrice;
-        totalBestBasket += Math.min(res.carrefourPrice, res.monoprixPrice);
+      }
+      if (res.amazonPrice !== null) {
+        totalAmazonBasket += res.amazonPrice;
+      }
+
+      const activePrices = [
+        res.carrefourPrice,
+        res.monoprixPrice,
+        res.amazonPrice,
+      ].filter((p): p is number => p !== null);
+      if (activePrices.length >= 2) {
+        totalBestBasket += Math.min(...activePrices);
+        totalWorstBasket += Math.max(...activePrices);
       }
     }
 
-    const totalPotentialSavedVsWorst =
-      Math.max(totalCarrefourBasket, totalMonoprixBasket) - totalBestBasket;
+    const totalPotentialSavedVsWorst = totalWorstBasket - totalBestBasket;
 
     return {
       carrefourWins,
       monoprixWins,
+      amazonWins,
       ties,
       totalCarrefourBasket: Math.round(totalCarrefourBasket * 100) / 100,
       totalMonoprixBasket: Math.round(totalMonoprixBasket * 100) / 100,
+      totalAmazonBasket: Math.round(totalAmazonBasket * 100) / 100,
       totalBestBasket: Math.round(totalBestBasket * 100) / 100,
       totalPotentialSavedVsWorst:
         Math.round(totalPotentialSavedVsWorst * 100) / 100,
@@ -269,7 +428,9 @@ export function DuelComparisonTab({
     const list = comparisons.filter((c) => {
       if (tokens.length > 0) {
         const hay = stripAccents(
-          `${c.name} ${c.carrefourLabels.join(" ")} ${c.monoprixLabels.join(" ")}`
+          `${c.name} ${c.carrefourLabels.join(" ")} ${c.monoprixLabels.join(
+            " "
+          )} ${c.amazonLabels.join(" ")}`
         );
         if (!tokens.every((t) => hay.includes(t))) return false;
       }
@@ -295,9 +456,7 @@ export function DuelComparisonTab({
   }, [comparisons, searchQuery, winnerFilter, duelSort, compareBasis]);
 
   const filteredCarrefourPicker = useMemo(() => {
-    const tokens = stripAccents(carrefourSearch)
-      .split(" ")
-      .filter(Boolean);
+    const tokens = stripAccents(carrefourSearch).split(" ").filter(Boolean);
     return carrefourProducts.filter((p) => {
       if (tokens.length === 0) return true;
       const hay = stripAccents(`${p.rawLabel} ${p.normalizedLabel}`);
@@ -306,9 +465,7 @@ export function DuelComparisonTab({
   }, [carrefourProducts, carrefourSearch]);
 
   const filteredMonoprixPicker = useMemo(() => {
-    const tokens = stripAccents(monoprixSearch)
-      .split(" ")
-      .filter(Boolean);
+    const tokens = stripAccents(monoprixSearch).split(" ").filter(Boolean);
     return monoprixProducts.filter((p) => {
       if (tokens.length === 0) return true;
       const hay = stripAccents(`${p.rawLabel} ${p.normalizedLabel}`);
@@ -316,29 +473,37 @@ export function DuelComparisonTab({
     });
   }, [monoprixProducts, monoprixSearch]);
 
+  const filteredAmazonPicker = useMemo(() => {
+    const tokens = stripAccents(amazonSearch).split(" ").filter(Boolean);
+    return amazonProducts.filter((p) => {
+      if (tokens.length === 0) return true;
+      const hay = stripAccents(
+        `${p.externalCode ?? ""} ${p.rawLabel} ${p.normalizedLabel}`
+      );
+      return tokens.every((t) => hay.includes(t));
+    });
+  }, [amazonProducts, amazonSearch]);
+
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Scoreboard — compact 3-col strip on mobile */}
-      <div className="grid grid-cols-3 gap-2 sm:gap-4">
+      {/* Scoreboard — 2 cols on mobile, 4 cols on desktop */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4">
         <div className="bg-white rounded-xl sm:rounded-2xl border border-blue-200 p-2.5 sm:p-4 shadow-2xs flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-[10px] sm:text-xs font-semibold text-blue-700 uppercase truncate">
-              <span className="sm:hidden">Carrefour</span>
-              <span className="hidden sm:inline">Moins cher chez Carrefour</span>
+              Carrefour
             </div>
             <div className="text-base sm:text-2xl font-bold text-slate-900 mt-0.5 sm:mt-1">
               {summary.carrefourWins}{" "}
               <span className="text-[11px] sm:text-sm font-medium text-slate-500">
-                <span className="sm:hidden">art.</span>
-                <span className="hidden sm:inline">produit(s)</span>
+                art.
               </span>
             </div>
             <div className="text-[11px] sm:text-xs text-slate-500 truncate">
-              <span className="hidden sm:inline">Panier duels 100% Carrefour : </span>
-              <strong>{summary.totalCarrefourBasket.toFixed(2)} €</strong>
+              Cumul : <strong>{summary.totalCarrefourBasket.toFixed(2)} €</strong>
             </div>
           </div>
-          <div className="hidden sm:flex h-11 w-11 rounded-xl bg-blue-50 text-blue-600 items-center justify-center shrink-0">
+          <div className="hidden sm:flex h-10 w-10 rounded-xl bg-blue-50 text-blue-600 items-center justify-center shrink-0">
             <Trophy className="h-5 w-5" />
           </div>
         </div>
@@ -346,22 +511,39 @@ export function DuelComparisonTab({
         <div className="bg-white rounded-xl sm:rounded-2xl border border-rose-200 p-2.5 sm:p-4 shadow-2xs flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-[10px] sm:text-xs font-semibold text-rose-700 uppercase truncate">
-              <span className="sm:hidden">Monoprix</span>
-              <span className="hidden sm:inline">Moins cher chez Monoprix</span>
+              Monoprix
             </div>
             <div className="text-base sm:text-2xl font-bold text-slate-900 mt-0.5 sm:mt-1">
               {summary.monoprixWins}{" "}
               <span className="text-[11px] sm:text-sm font-medium text-slate-500">
-                <span className="sm:hidden">art.</span>
-                <span className="hidden sm:inline">produit(s)</span>
+                art.
               </span>
             </div>
             <div className="text-[11px] sm:text-xs text-slate-500 truncate">
-              <span className="hidden sm:inline">Panier duels 100% Monoprix : </span>
-              <strong>{summary.totalMonoprixBasket.toFixed(2)} €</strong>
+              Cumul : <strong>{summary.totalMonoprixBasket.toFixed(2)} €</strong>
             </div>
           </div>
-          <div className="hidden sm:flex h-11 w-11 rounded-xl bg-rose-50 text-rose-600 items-center justify-center shrink-0">
+          <div className="hidden sm:flex h-10 w-10 rounded-xl bg-rose-50 text-rose-600 items-center justify-center shrink-0">
+            <Trophy className="h-5 w-5" />
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl sm:rounded-2xl border border-amber-200 p-2.5 sm:p-4 shadow-2xs flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[10px] sm:text-xs font-semibold text-amber-800 uppercase truncate">
+              Amazon
+            </div>
+            <div className="text-base sm:text-2xl font-bold text-slate-900 mt-0.5 sm:mt-1">
+              {summary.amazonWins}{" "}
+              <span className="text-[11px] sm:text-sm font-medium text-slate-500">
+                art.
+              </span>
+            </div>
+            <div className="text-[11px] sm:text-xs text-slate-500 truncate">
+              Cumul : <strong>{summary.totalAmazonBasket.toFixed(2)} €</strong>
+            </div>
+          </div>
+          <div className="hidden sm:flex h-10 w-10 rounded-xl bg-amber-50 text-amber-700 items-center justify-center shrink-0">
             <Trophy className="h-5 w-5" />
           </div>
         </div>
@@ -369,28 +551,20 @@ export function DuelComparisonTab({
         <div className="bg-gradient-to-br from-emerald-50 to-white rounded-xl sm:rounded-2xl border border-emerald-200 p-2.5 sm:p-4 shadow-2xs flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-[10px] sm:text-xs font-semibold text-emerald-800 uppercase truncate">
-              <span className="sm:hidden">Optimal</span>
-              <span className="hidden sm:inline">Panier optimal (mixte)</span>
+              Panier optimal
             </div>
             <div className="text-base sm:text-2xl font-bold text-emerald-700 mt-0.5 sm:mt-1">
               {summary.totalBestBasket.toFixed(2)} €
             </div>
             <div className="text-[11px] sm:text-xs text-emerald-700 truncate">
               {summary.totalPotentialSavedVsWorst > 0 ? (
-                <>
-                  -{summary.totalPotentialSavedVsWorst.toFixed(2)} €{" "}
-                  <span className="hidden sm:inline">
-                    vs l&apos;enseigne la plus chère
-                  </span>
-                </>
+                <>-{summary.totalPotentialSavedVsWorst.toFixed(2)} € vs max</>
               ) : (
-                <span className="hidden sm:inline">
-                  Créez des duels pour calculer vos gains
-                </span>
+                <span>Créez des duels</span>
               )}
             </div>
           </div>
-          <div className="hidden sm:flex h-11 w-11 rounded-xl bg-emerald-100 text-emerald-700 items-center justify-center shrink-0">
+          <div className="hidden sm:flex h-10 w-10 rounded-xl bg-emerald-100 text-emerald-700 items-center justify-center shrink-0">
             <ArrowRightLeft className="h-5 w-5" />
           </div>
         </div>
@@ -405,7 +579,7 @@ export function DuelComparisonTab({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filtrer vos duels (sucrine, lait...)"
+              placeholder="Filtrer vos comparaisons (sucrine, lait, café...)"
               className="w-full pl-10 pr-9 py-2 rounded-xl border border-slate-300 text-base sm:text-sm focus:border-blue-500 outline-none"
             />
             {searchQuery && (
@@ -440,9 +614,9 @@ export function DuelComparisonTab({
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                <span className="sm:hidden">Net -10%</span>
+                <span className="sm:hidden">Net</span>
                 <span className="hidden sm:inline">
-                  Prix net (-10% Club / M+)
+                  Prix net (remises incl.)
                 </span>
               </button>
               <button
@@ -475,6 +649,7 @@ export function DuelComparisonTab({
               ["all", `Tous (${comparisons.length})`],
               ["carrefour", `Carrefour (${summary.carrefourWins})`],
               ["monoprix", `Monoprix (${summary.monoprixWins})`],
+              ["amazon", `Amazon (${summary.amazonWins})`],
               ["incomplete", "À compléter"],
             ] as const
           ).map(([key, label]) => (
@@ -484,7 +659,13 @@ export function DuelComparisonTab({
               onClick={() => setWinnerFilter(key)}
               className={`px-3 py-1.5 rounded-full font-medium cursor-pointer transition shrink-0 ${
                 winnerFilter === key
-                  ? "bg-slate-900 text-white"
+                  ? key === "amazon"
+                    ? "bg-amber-600 text-white"
+                    : key === "monoprix"
+                    ? "bg-rose-600 text-white"
+                    : key === "carrefour"
+                    ? "bg-blue-600 text-white"
+                    : "bg-slate-900 text-white"
                   : "bg-slate-100 text-slate-700 hover:bg-slate-200"
               }`}
             >
@@ -524,22 +705,10 @@ export function DuelComparisonTab({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
             {(showAllSuggestions ? suggestions : suggestions.slice(0, 6)).map(
               (s) => {
-                const pairKey = `${s.carrefourProduct.rawLabel}::${s.monoprixProduct.rawLabel}`;
+                const pairKey = `${s.retailerA}:${s.productA.rawLabel}::${s.retailerB}:${s.productB.rawLabel}`;
                 const isBusy = busyKey === pairKey;
-                const cPrice =
-                  s.recommendedMode === "per_kg_or_l" &&
-                  s.carrefourProduct.lastNetPricePerKgOrL !== null
-                    ? `${s.carrefourProduct.lastNetPricePerKgOrL.toFixed(2)} €/${
-                        s.carrefourProduct.unitType === "L" ? "L" : "kg"
-                      }`
-                    : `${s.carrefourProduct.lastNetUnitPrice.toFixed(2)} €`;
-                const mPrice =
-                  s.recommendedMode === "per_kg_or_l" &&
-                  s.monoprixProduct.lastNetPricePerKgOrL !== null
-                    ? `${s.monoprixProduct.lastNetPricePerKgOrL.toFixed(2)} €/${
-                        s.monoprixProduct.unitType === "L" ? "L" : "kg"
-                      }`
-                    : `${s.monoprixProduct.lastNetUnitPrice.toFixed(2)} €`;
+                const metaA = RETAILER_META[s.retailerA];
+                const metaB = RETAILER_META[s.retailerB];
 
                 return (
                   <div
@@ -548,19 +717,31 @@ export function DuelComparisonTab({
                   >
                     <div className="min-w-0 space-y-1.5 text-xs flex-1">
                       <div className="flex items-start gap-1.5">
-                        <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold shrink-0">
-                          CRF : {cPrice}
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-semibold shrink-0 ${metaA.badgeClass}`}
+                        >
+                          {metaA.short} :{" "}
+                          {formatSuggestionPrice(
+                            s.productA,
+                            s.recommendedMode
+                          )}
                         </span>
                         <span className="font-medium text-slate-800 line-clamp-2">
-                          {s.carrefourProduct.rawLabel}
+                          {s.productA.rawLabel}
                         </span>
                       </div>
                       <div className="flex items-start gap-1.5">
-                        <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-semibold shrink-0">
-                          MNP : {mPrice}
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-semibold shrink-0 ${metaB.badgeClass}`}
+                        >
+                          {metaB.short} :{" "}
+                          {formatSuggestionPrice(
+                            s.productB,
+                            s.recommendedMode
+                          )}
                         </span>
                         <span className="font-medium text-slate-800 line-clamp-2">
-                          {s.monoprixProduct.rawLabel}
+                          {s.productB.rawLabel}
                         </span>
                       </div>
                     </div>
@@ -572,7 +753,11 @@ export function DuelComparisonTab({
                         className="inline-flex items-center justify-center gap-1 px-2.5 py-2 sm:py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                       >
                         <Check className="h-3.5 w-3.5" />
-                        <span>Valider</span>
+                        <span>
+                          {s.targetComparisonId !== null
+                            ? "Compléter"
+                            : "Valider"}
+                        </span>
                       </button>
                       <button
                         type="button"
@@ -597,8 +782,8 @@ export function DuelComparisonTab({
       {filteredComparisons.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-3">
           <p className="text-sm text-slate-600">
-            {monoprixProducts.length === 0
-              ? "Importez d'abord une facture PDF Monoprix via « Importer des PDF » pour comparer vos produits côte à côte."
+            {monoprixProducts.length === 0 && amazonProducts.length === 0
+              ? "Importez au moins une facture Monoprix ou un export RGPD Amazon via « Importer des achats » pour comparer vos produits côte à côte."
               : "Aucun duel ne correspond à vos filtres. Validez une suggestion ci-dessus ou cliquez sur « Créer un duel »."}
           </p>
         </div>
@@ -606,6 +791,32 @@ export function DuelComparisonTab({
         <div className="space-y-3">
           {filteredComparisons.map((c) => {
             const res = compareBasis === "net" ? c.net : c.shelf;
+            const retailerEntries: Array<{
+              retailer: Retailer;
+              product: AggregatedProduct | null;
+              price: number | null;
+              subtitle: string;
+            }> = [
+              {
+                retailer: "carrefour",
+                product: c.carrefourProduct,
+                price: res.carrefourPrice,
+                subtitle: "Carrefour",
+              },
+              {
+                retailer: "monoprix",
+                product: c.monoprixProduct,
+                price: res.monoprixPrice,
+                subtitle: "Monoprix (-10% M+)",
+              },
+              {
+                retailer: "amazon",
+                product: c.amazonProduct,
+                price: res.amazonPrice,
+                subtitle: "Amazon",
+              },
+            ];
+
             return (
               <div
                 key={c.id}
@@ -631,16 +842,17 @@ export function DuelComparisonTab({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    {res.winner === "carrefour" && (
-                      <span className="px-3 py-1 rounded-full text-xs font-bold bg-blue-600 text-white">
-                        Acheter Carrefour (-{res.savingsAmount?.toFixed(2)}{" "}
-                        {res.unitLabel} / -{res.savingsPct}%)
-                      </span>
-                    )}
-                    {res.winner === "monoprix" && (
-                      <span className="px-3 py-1 rounded-full text-xs font-bold bg-rose-600 text-white">
-                        Acheter Monoprix (-{res.savingsAmount?.toFixed(2)}{" "}
-                        {res.unitLabel} / -{res.savingsPct}%)
+                    {(res.winner === "carrefour" ||
+                      res.winner === "monoprix" ||
+                      res.winner === "amazon") && (
+                      <span
+                        className={`px-3 py-1 rounded-full text-xs font-bold ${
+                          RETAILER_META[res.winner].pillWinnerClass
+                        }`}
+                      >
+                        Acheter {RETAILER_META[res.winner].name} (-
+                        {res.savingsAmount?.toFixed(2)} {res.unitLabel} / -
+                        {res.savingsPct}%)
                       </span>
                     )}
                     {res.winner === "tie" && (
@@ -650,7 +862,7 @@ export function DuelComparisonTab({
                     )}
                     {res.winner === "incomplete" && (
                       <span className="px-3 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
-                        Donnée manquante d&apos;un côté
+                        Donnée manquante (&lt; 2 enseignes)
                       </span>
                     )}
 
@@ -674,116 +886,81 @@ export function DuelComparisonTab({
                   </div>
                 </div>
 
-                {/* Side by side cards — compact 2-column comparison even on mobile */}
-                <div className="grid grid-cols-2 gap-2 sm:gap-3">
-                  {/* Carrefour side */}
-                  <div
-                    className={`rounded-xl p-2.5 sm:p-3 border ${
-                      res.winner === "carrefour"
-                        ? "bg-blue-50/80 border-blue-300"
-                        : "bg-slate-50/70 border-slate-200"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1 mb-1">
-                      <span className="text-[10px] sm:text-[11px] font-bold uppercase text-blue-800">
-                        Carrefour
-                      </span>
-                      {c.carrefourProduct && (
-                        <span className="text-[10px] sm:text-[11px] text-slate-500 truncate">
-                          {new Date(
-                            c.carrefourProduct.lastPurchaseDate
-                          ).toLocaleDateString("fr-FR")}
-                          <span className="hidden sm:inline">
-                            {" "}
-                            · {c.carrefourProduct.lastStoreName.replace(/_/g, " ")}
+                {/* 3-retailer comparison cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
+                  {retailerEntries.map((entry) => {
+                    const meta = RETAILER_META[entry.retailer];
+                    const isWinner = res.winner === entry.retailer;
+                    const p = entry.product;
+                    return (
+                      <div
+                        key={entry.retailer}
+                        className={`rounded-xl p-2.5 sm:p-3 border ${
+                          isWinner
+                            ? meta.cardWinnerClass
+                            : "bg-slate-50/70 border-slate-200"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <span
+                            className={`text-[10px] sm:text-[11px] font-bold uppercase ${meta.titleClass}`}
+                          >
+                            {entry.subtitle}
                           </span>
-                        </span>
-                      )}
-                    </div>
-                    {c.carrefourProduct ? (
-                      <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-2">
-                        <div className="text-[11px] sm:text-xs font-medium text-slate-700 line-clamp-2 sm:truncate">
-                          {c.carrefourProduct.rawLabel}
+                          {p && (
+                            <span className="text-[10px] sm:text-[11px] text-slate-500 truncate">
+                              {new Date(p.lastPurchaseDate).toLocaleDateString(
+                                "fr-FR"
+                              )}
+                            </span>
+                          )}
                         </div>
-                        <div className="sm:text-right shrink-0">
-                          <span className="text-base sm:text-lg font-bold text-slate-900">
-                            {res.carrefourPrice?.toFixed(2)} {res.unitLabel}
-                          </span>
-                          {c.compareMode === "unit" &&
-                            c.carrefourProduct.lastNetPricePerKgOrL !== null && (
-                              <div className="text-[10px] sm:text-[11px] text-blue-700">
-                                {(compareBasis === "net"
-                                  ? c.carrefourProduct.lastNetPricePerKgOrL
-                                  : c.carrefourProduct.lastPricePerKgOrL
-                                )?.toFixed(2)}{" "}
-                                €/
-                                {c.carrefourProduct.unitType === "L"
-                                  ? "L"
-                                  : "kg"}
+                        {p ? (
+                          <div className="flex items-baseline justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-[11px] sm:text-xs font-medium text-slate-700 line-clamp-2">
+                                {p.rawLabel}
                               </div>
-                            )}
-                        </div>
+                              {entry.retailer === "amazon" && p.externalCode && (
+                                <a
+                                  href={`https://www.amazon.fr/dp/${encodeURIComponent(
+                                    p.externalCode
+                                  )}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-0.5 text-[10px] font-mono text-amber-800 hover:underline mt-0.5"
+                                >
+                                  {p.externalCode}
+                                  <ExternalLink className="h-2.5 w-2.5" />
+                                </a>
+                              )}
+                            </div>
+                            <div className="text-right shrink-0">
+                              <span className="text-base sm:text-lg font-bold text-slate-900">
+                                {entry.price?.toFixed(2)} {res.unitLabel}
+                              </span>
+                              {c.compareMode === "unit" &&
+                                p.lastNetPricePerKgOrL !== null && (
+                                  <div
+                                    className={`text-[10px] sm:text-[11px] ${meta.subtextClass}`}
+                                  >
+                                    {(compareBasis === "net"
+                                      ? p.lastNetPricePerKgOrL
+                                      : p.lastPricePerKgOrL
+                                    )?.toFixed(2)}{" "}
+                                    €/{p.unitType === "L" ? "L" : "kg"}
+                                  </div>
+                                )}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="text-[11px] sm:text-xs text-slate-400 italic">
+                            Non associé
+                          </div>
+                        )}
                       </div>
-                    ) : (
-                      <div className="text-[11px] sm:text-xs text-slate-400 italic">
-                        Non associé
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Monoprix side */}
-                  <div
-                    className={`rounded-xl p-2.5 sm:p-3 border ${
-                      res.winner === "monoprix"
-                        ? "bg-rose-50/80 border-rose-300"
-                        : "bg-slate-50/70 border-slate-200"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1 mb-1">
-                      <span className="text-[10px] sm:text-[11px] font-bold uppercase text-rose-800">
-                        <span className="sm:hidden">Monoprix</span>
-                        <span className="hidden sm:inline">
-                          Monoprix (incl. -10% M+)
-                        </span>
-                      </span>
-                      {c.monoprixProduct && (
-                        <span className="text-[10px] sm:text-[11px] text-slate-500 truncate">
-                          {new Date(
-                            c.monoprixProduct.lastPurchaseDate
-                          ).toLocaleDateString("fr-FR")}
-                        </span>
-                      )}
-                    </div>
-                    {c.monoprixProduct ? (
-                      <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-2">
-                        <div className="text-[11px] sm:text-xs font-medium text-slate-700 line-clamp-2 sm:truncate">
-                          {c.monoprixProduct.rawLabel}
-                        </div>
-                        <div className="sm:text-right shrink-0">
-                          <span className="text-base sm:text-lg font-bold text-slate-900">
-                            {res.monoprixPrice?.toFixed(2)} {res.unitLabel}
-                          </span>
-                          {c.compareMode === "unit" &&
-                            c.monoprixProduct.lastNetPricePerKgOrL !== null && (
-                              <div className="text-[10px] sm:text-[11px] text-rose-700">
-                                {(compareBasis === "net"
-                                  ? c.monoprixProduct.lastNetPricePerKgOrL
-                                  : c.monoprixProduct.lastPricePerKgOrL
-                                )?.toFixed(2)}{" "}
-                                €/
-                                {c.monoprixProduct.unitType === "L"
-                                  ? "L"
-                                  : "kg"}
-                              </div>
-                            )}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="text-[11px] sm:text-xs text-slate-400 italic">
-                        Non associé
-                      </div>
-                    )}
-                  </div>
+                    );
+                  })}
                 </div>
               </div>
             );
@@ -791,15 +968,15 @@ export function DuelComparisonTab({
         </div>
       )}
 
-      {/* Create / Edit Duel Modal */}
+      {/* Create / Edit Duel Modal (3 retailers) */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-xs p-0 sm:p-4">
-          <div className="w-full max-w-3xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92dvh]">
+          <div className="w-full max-w-5xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92dvh]">
             <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-200 bg-slate-50">
               <h3 className="text-base font-bold text-slate-900">
                 {editingId !== null
-                  ? "Modifier le duel Carrefour vs Monoprix"
-                  : "Créer un duel Carrefour vs Monoprix"}
+                  ? "Modifier la comparaison multi-enseignes"
+                  : "Créer une comparaison multi-enseignes"}
               </h3>
               <button
                 type="button"
@@ -820,7 +997,7 @@ export function DuelComparisonTab({
                     type="text"
                     value={duelName}
                     onChange={(e) => setDuelName(e.target.value)}
-                    placeholder="Ex: Sucrine, Pains au lait Bio, Lait sans lactose..."
+                    placeholder="Ex: Sucrine, Lait sans lactose, Café en grains..."
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm outline-none focus:border-blue-500"
                   />
                 </div>
@@ -841,17 +1018,17 @@ export function DuelComparisonTab({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 {/* Carrefour Picker */}
                 <div className="border border-blue-200 rounded-xl p-3 bg-blue-50/30 space-y-2">
                   <div className="text-xs font-bold text-blue-900 uppercase">
-                    Produit(s) Carrefour ({selectedCarrefour.length})
+                    Carrefour ({selectedCarrefour.length})
                   </div>
                   <input
                     type="text"
                     value={carrefourSearch}
                     onChange={(e) => setCarrefourSearch(e.target.value)}
-                    placeholder="Rechercher chez Carrefour..."
+                    placeholder="Rechercher Carrefour..."
                     className="w-full px-2.5 py-1.5 rounded-lg border border-blue-200 bg-white text-base sm:text-xs outline-none"
                   />
                   <div className="max-h-56 overflow-y-auto space-y-1 pr-1">
@@ -895,13 +1072,13 @@ export function DuelComparisonTab({
                 {/* Monoprix Picker */}
                 <div className="border border-rose-200 rounded-xl p-3 bg-rose-50/30 space-y-2">
                   <div className="text-xs font-bold text-rose-900 uppercase">
-                    Produit(s) Monoprix ({selectedMonoprix.length})
+                    Monoprix ({selectedMonoprix.length})
                   </div>
                   <input
                     type="text"
                     value={monoprixSearch}
                     onChange={(e) => setMonoprixSearch(e.target.value)}
-                    placeholder="Rechercher chez Monoprix..."
+                    placeholder="Rechercher Monoprix..."
                     className="w-full px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white text-base sm:text-xs outline-none"
                   />
                   <div className="max-h-56 overflow-y-auto space-y-1 pr-1">
@@ -941,6 +1118,60 @@ export function DuelComparisonTab({
                     })}
                   </div>
                 </div>
+
+                {/* Amazon Picker */}
+                <div className="border border-amber-200 rounded-xl p-3 bg-amber-50/30 space-y-2">
+                  <div className="text-xs font-bold text-amber-900 uppercase">
+                    Amazon ({selectedAmazon.length})
+                  </div>
+                  <input
+                    type="text"
+                    value={amazonSearch}
+                    onChange={(e) => setAmazonSearch(e.target.value)}
+                    placeholder="Rechercher Amazon ou ASIN..."
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-amber-200 bg-white text-base sm:text-xs outline-none"
+                  />
+                  <div className="max-h-56 overflow-y-auto space-y-1 pr-1">
+                    {filteredAmazonPicker.map((p) => {
+                      const checked = p.allRawLabels.some((lbl) =>
+                        selectedAmazon.includes(lbl)
+                      );
+                      return (
+                        <label
+                          key={p.key}
+                          className={`flex items-center justify-between gap-2 p-2 rounded-lg text-xs cursor-pointer border ${
+                            checked
+                              ? "bg-amber-100 border-amber-300 text-amber-950"
+                              : "bg-white border-slate-200 hover:bg-slate-50"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                setSelectedAmazon((prev) =>
+                                  checked
+                                    ? prev.filter(
+                                        (x) => !p.allRawLabels.includes(x)
+                                      )
+                                    : [...prev, p.rawLabel]
+                                );
+                                if (!duelName.trim()) setDuelName(p.rawLabel);
+                              }}
+                            />
+                            <span className="truncate font-medium">
+                              {p.rawLabel}
+                            </span>
+                          </div>
+                          <span className="font-bold shrink-0">
+                            {p.lastNetUnitPrice.toFixed(2)} €
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -958,7 +1189,8 @@ export function DuelComparisonTab({
                   saving ||
                   !duelName.trim() ||
                   (selectedCarrefour.length === 0 &&
-                    selectedMonoprix.length === 0)
+                    selectedMonoprix.length === 0 &&
+                    selectedAmazon.length === 0)
                 }
                 onClick={handleSaveDuel}
                 className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"

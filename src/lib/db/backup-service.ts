@@ -11,6 +11,9 @@ import {
   syncSettings,
 } from "./schema";
 import { maskPersonalInfo } from "../parser/normalize";
+import type { Retailer } from "../parser";
+import { toRetailer } from "./receipt-service";
+import { canonicalDismissKey, canonicalDismissTuple } from "./comparison-service";
 
 export const BACKUP_FORMAT = "carrefour-monoprix-backup" as const;
 export const BACKUP_VERSION = 1 as const;
@@ -23,6 +26,7 @@ export interface BackupReceiptItem {
   lineIndex: number;
   rawLabel: string;
   normalizedLabel: string;
+  externalCode?: string | null;
   vatRate: string | null;
   quantity: string;
   unitPrice: string;
@@ -70,7 +74,7 @@ export interface BackupProductNote {
 }
 
 export interface BackupComparisonLink {
-  retailer: "carrefour" | "monoprix";
+  retailer: Retailer;
   rawLabel: string;
 }
 
@@ -84,7 +88,9 @@ export interface BackupComparison {
 }
 
 export interface BackupDismissedSuggestion {
+  retailerA?: Retailer;
   carrefourLabel: string;
+  retailerB?: Retailer;
   monoprixLabel: string;
   createdAt: string;
 }
@@ -212,6 +218,7 @@ export async function exportDatabaseBackup(): Promise<{
       lineIndex: it.lineIndex,
       rawLabel: it.rawLabel,
       normalizedLabel: it.normalizedLabel,
+      externalCode: it.externalCode ?? null,
       vatRate: it.vatRate,
       quantity: it.quantity,
       unitPrice: it.unitPrice,
@@ -233,7 +240,7 @@ export async function exportDatabaseBackup(): Promise<{
   for (const lk of linkRows) {
     const list = linksByComparison.get(lk.comparisonId) ?? [];
     list.push({
-      retailer: lk.retailer === "monoprix" ? "monoprix" : "carrefour",
+      retailer: toRetailer(lk.retailer),
       rawLabel: lk.rawLabel,
     });
     linksByComparison.set(lk.comparisonId, list);
@@ -246,7 +253,7 @@ export async function exportDatabaseBackup(): Promise<{
     exportedAt: now.toISOString(),
     receipts: receiptRows.map((r) => ({
       externalId: r.externalId,
-      retailer: r.retailer === "monoprix" ? "monoprix" : "carrefour",
+      retailer: toRetailer(r.retailer),
       ticketKey: r.ticketKey,
       storeName: r.storeName,
       storeCode: r.storeCode,
@@ -282,7 +289,9 @@ export async function exportDatabaseBackup(): Promise<{
       links: linksByComparison.get(c.id) ?? [],
     })),
     dismissedSuggestions: dismissedRows.map((d) => ({
+      retailerA: toRetailer(d.retailerA),
       carrefourLabel: d.carrefourLabel,
+      retailerB: toRetailer(d.retailerB),
       monoprixLabel: d.monoprixLabel,
       createdAt: d.createdAt.toISOString(),
     })),
@@ -419,7 +428,14 @@ export async function previewDatabaseBackup(
     existingComparisons.map((c) => c.name.trim().toLowerCase())
   );
   const existingDismissedKeys = new Set(
-    existingDismissed.map((d) => `${d.carrefourLabel}::${d.monoprixLabel}`)
+    existingDismissed.map((d) =>
+      canonicalDismissKey(
+        d.retailerA ? toRetailer(d.retailerA) : "carrefour",
+        d.carrefourLabel,
+        d.retailerB ? toRetailer(d.retailerB) : "monoprix",
+        d.monoprixLabel
+      )
+    )
   );
 
   let newReceipts = 0;
@@ -459,7 +475,13 @@ export async function previewDatabaseBackup(
 
   let newDismissedSuggestions = 0;
   for (const d of backup.dismissedSuggestions) {
-    if (!existingDismissedKeys.has(`${d.carrefourLabel}::${d.monoprixLabel}`)) {
+    const key = canonicalDismissKey(
+      d.retailerA ? toRetailer(d.retailerA) : "carrefour",
+      d.carrefourLabel,
+      d.retailerB ? toRetailer(d.retailerB) : "monoprix",
+      d.monoprixLabel
+    );
+    if (!existingDismissedKeys.has(key)) {
       newDismissedSuggestions += 1;
     }
   }
@@ -534,7 +556,7 @@ export async function importDatabaseBackup(
       .insert(receipts)
       .values({
         externalId: r.externalId,
-        retailer: r.retailer === "monoprix" ? "monoprix" : "carrefour",
+        retailer: toRetailer(r.retailer),
         ticketKey: r.ticketKey,
         storeName: r.storeName,
         storeCode: r.storeCode ?? null,
@@ -569,6 +591,7 @@ export async function importDatabaseBackup(
             lineIndex: Number.isInteger(it.lineIndex) ? it.lineIndex : idx,
             rawLabel: it.rawLabel,
             normalizedLabel: it.normalizedLabel,
+            externalCode: it.externalCode ?? null,
             vatRate: toFixedOrNull(it.vatRate, 2),
             quantity: toFixedOrDefault(it.quantity, 3, "1.000"),
             unitPrice: toFixedOrDefault(it.unitPrice, 2),
@@ -662,9 +685,7 @@ export async function importDatabaseBackup(
         .filter((lk) => lk.rawLabel?.trim())
         .map((lk) => ({
           comparisonId: compId,
-          retailer: (lk.retailer === "monoprix" ? "monoprix" : "carrefour") as
-            | "carrefour"
-            | "monoprix",
+          retailer: toRetailer(lk.retailer),
           rawLabel: lk.rawLabel.trim(),
         }));
       if (cleanLinks.length > 0) {
@@ -681,7 +702,14 @@ export async function importDatabaseBackup(
       ? []
       : await db.select().from(dismissedComparisonSuggestions);
   const existingDismissedSet = new Set(
-    existingDismissed.map((d) => `${d.carrefourLabel}::${d.monoprixLabel}`)
+    existingDismissed.map((d) =>
+      canonicalDismissKey(
+        d.retailerA ? toRetailer(d.retailerA) : "carrefour",
+        d.carrefourLabel,
+        d.retailerB ? toRetailer(d.retailerB) : "monoprix",
+        d.monoprixLabel
+      )
+    )
   );
 
   let insertedDismissedSuggestions = 0;
@@ -689,14 +717,27 @@ export async function importDatabaseBackup(
     const cLbl = d.carrefourLabel?.trim();
     const mLbl = d.monoprixLabel?.trim();
     if (!cLbl || !mLbl) continue;
-    const key = `${cLbl}::${mLbl}`;
+    const t = canonicalDismissTuple(
+      d.retailerA ? toRetailer(d.retailerA) : "carrefour",
+      cLbl,
+      d.retailerB ? toRetailer(d.retailerB) : "monoprix",
+      mLbl
+    );
+    const key = canonicalDismissKey(
+      t.retailerA,
+      t.labelA,
+      t.retailerB,
+      t.labelB
+    );
     if (existingDismissedSet.has(key)) continue;
 
     await db
       .insert(dismissedComparisonSuggestions)
       .values({
-        carrefourLabel: cLbl,
-        monoprixLabel: mLbl,
+        retailerA: t.retailerA,
+        carrefourLabel: t.labelA,
+        retailerB: t.retailerB,
+        monoprixLabel: t.labelB,
         createdAt: parseIsoDate(d.createdAt),
       })
       .onConflictDoNothing();

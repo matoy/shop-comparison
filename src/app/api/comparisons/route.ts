@@ -62,6 +62,7 @@ export async function POST(request: NextRequest) {
       notes?: string | null;
       carrefourLabels?: string[];
       monoprixLabels?: string[];
+      amazonLabels?: string[];
     };
 
     const name = body.name?.trim();
@@ -74,9 +75,17 @@ export async function POST(request: NextRequest) {
 
     const carrefourLabels = body.carrefourLabels ?? [];
     const monoprixLabels = body.monoprixLabels ?? [];
-    if (carrefourLabels.length === 0 && monoprixLabels.length === 0) {
+    const amazonLabels = body.amazonLabels ?? [];
+    if (
+      carrefourLabels.length === 0 &&
+      monoprixLabels.length === 0 &&
+      amazonLabels.length === 0
+    ) {
       return NextResponse.json(
-        { error: "Sélectionnez au moins un produit Carrefour ou Monoprix" },
+        {
+          error:
+            "Sélectionnez au moins un produit (Carrefour, Monoprix ou Amazon)",
+        },
         { status: 400 }
       );
     }
@@ -87,6 +96,7 @@ export async function POST(request: NextRequest) {
       notes: body.notes,
       carrefourLabels,
       monoprixLabels,
+      amazonLabels,
     });
 
     return NextResponse.json({ ok: true, id }, { status: 201 });

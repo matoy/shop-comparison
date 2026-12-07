@@ -75,6 +75,22 @@ const STOPWORDS_FOR_MATCHING = new Set([
   "l",
   "ml",
   "cl",
+  "amazon",
+  "lot",
+  "pack",
+  "boite",
+  "boites",
+  "bouteille",
+  "bouteilles",
+  "sachet",
+  "sachets",
+  "flacon",
+  "flacons",
+  "unite",
+  "unites",
+  "recharge",
+  "recharges",
+  "economique",
 ]);
 
 /**
@@ -144,10 +160,10 @@ function toKgOrL(
   if (upper === "KG") {
     return { weightKg: amount, volumeL: null, unitType: "kg" };
   }
-  if (upper === "G") {
+  if (upper === "G" || upper === "GR" || upper === "GRAMME" || upper === "GRAMMES") {
     return { weightKg: amount / 1000, volumeL: null, unitType: "kg" };
   }
-  if (upper === "L") {
+  if (upper === "L" || upper === "LITRE" || upper === "LITRES") {
     return { weightKg: null, volumeL: amount, unitType: "L" };
   }
   if (upper === "CL") {
@@ -165,8 +181,20 @@ export function extractPackageMetrics(
   rawLabel: string,
   quantity: number
 ): PackageMetrics {
+  const packPrefixMultiMatch = rawLabel.match(
+    /(?:lot|pack|coffret|bo[îi]te|carton)\s+de\s+(\d+)\s*[xX*]\s*(\d+(?:[.,]\d+)?)\s*(KG|GR?|GRAMMES?|LITRES?|L|ML|CL)\b/i
+  );
+  if (packPrefixMultiMatch) {
+    const count = Number(packPrefixMultiMatch[1]);
+    const singleAmount = Number(packPrefixMultiMatch[2].replace(",", "."));
+    const totalAmount = count * singleAmount * quantity;
+    if (Number.isFinite(totalAmount) && totalAmount > 0) {
+      return toKgOrL(totalAmount, packPrefixMultiMatch[3]);
+    }
+  }
+
   const multiMatch = rawLabel.match(
-    /(?<![xX])\b(\d+)\s*[xX*]\s*(\d+(?:[.,]\d+)?)\s*(KG|G|L|ML|CL)\b/i
+    /(?<![xX])\b(\d+)\s*[xX*]\s*(\d+(?:[.,]\d+)?)\s*(KG|GR?|GRAMMES?|LITRES?|L|ML|CL)\b/i
   );
   if (multiMatch) {
     const count = Number(multiMatch[1]);
@@ -178,7 +206,7 @@ export function extractPackageMetrics(
   }
 
   const singleMatch = rawLabel.match(
-    /\b(\d+(?:[.,]\d+)?)\s*(KG|G|L|ML|CL)\b/i
+    /\b(\d+(?:[.,]\d+)?)\s*(KG|GR?|GRAMMES?|LITRES?|L|ML|CL)\b/i
   );
   if (singleMatch) {
     const singleAmount = Number(singleMatch[1].replace(",", "."));

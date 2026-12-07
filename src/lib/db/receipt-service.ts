@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { desc, eq, gte, inArray } from "drizzle-orm";
+import { desc, eq, gte, inArray, like } from "drizzle-orm";
 import { ensureDbInitialized } from "./index";
 import {
   receipts,
@@ -32,7 +32,7 @@ export interface UpsertResult {
  */
 export async function insertParsedReceiptIfNew(
   parsed: ParsedReceipt,
-  source: "pdf_upload" | "local_seed"
+  source: "pdf_upload" | "local_seed" | "amazon_gdpr"
 ): Promise<UpsertResult> {
   const db = await ensureDbInitialized();
 
@@ -104,6 +104,7 @@ export async function insertParsedReceiptIfNew(
           lineIndex: item.lineIndex,
           rawLabel: item.rawLabel,
           normalizedLabel: item.normalizedLabel,
+          externalCode: item.externalCode ?? null,
           vatRate: item.vatRate !== null ? item.vatRate.toFixed(2) : null,
           quantity: item.quantity.toFixed(3),
           unitPrice: item.unitPrice.toFixed(2),
@@ -231,11 +232,23 @@ export async function setSyncSetting(
     });
 }
 
+export async function listExistingExternalIds(
+  prefix?: string
+): Promise<Set<string>> {
+  const db = await ensureDbInitialized();
+  const base = db.select({ externalId: receipts.externalId }).from(receipts);
+  const rows = await (prefix
+    ? base.where(like(receipts.externalId, `${prefix}%`))
+    : base);
+  return new Set(rows.map((r) => r.externalId));
+}
+
 export interface ReceiptDetailItem {
   id: number;
   lineIndex: number;
   rawLabel: string;
   normalizedLabel: string;
+  externalCode: string | null;
   vatRate: number | null;
   quantity: number;
   unitPrice: number;
@@ -277,9 +290,11 @@ export interface ReceiptStatsSummary {
   totalReceipts: number;
   carrefourCount: number;
   monoprixCount: number;
+  amazonCount: number;
   totalSpent: number;
   carrefourSpent: number;
   monoprixSpent: number;
+  amazonSpent: number;
   totalImmediateSaved: number;
   totalGlobalDiscount: number;
   totalLoyaltySaved: number;
@@ -287,8 +302,10 @@ export interface ReceiptStatsSummary {
   lastSyncAt: string | null;
 }
 
-function toRetailer(val: string | null | undefined): Retailer {
-  return val === "monoprix" ? "monoprix" : "carrefour";
+export function toRetailer(val: string | null | undefined): Retailer {
+  if (val === "monoprix") return "monoprix";
+  if (val === "amazon") return "amazon";
+  return "carrefour";
 }
 
 export async function listReceipts(
@@ -328,6 +345,7 @@ export async function listReceipts(
       lineIndex: item.lineIndex,
       rawLabel: item.rawLabel,
       normalizedLabel: item.normalizedLabel,
+      externalCode: item.externalCode ?? null,
       vatRate: item.vatRate !== null ? Number(item.vatRate) : null,
       quantity: Number(item.quantity),
       unitPrice: Number(item.unitPrice),
@@ -378,10 +396,12 @@ export async function listReceipts(
 
   const carrefourRows = rows.filter((r) => toRetailer(r.retailer) === "carrefour");
   const monoprixRows = rows.filter((r) => toRetailer(r.retailer) === "monoprix");
+  const amazonRows = rows.filter((r) => toRetailer(r.retailer) === "amazon");
 
   const totalSpent = rows.reduce((s, r) => s + Number(r.totalPaid), 0);
   const carrefourSpent = carrefourRows.reduce((s, r) => s + Number(r.totalPaid), 0);
   const monoprixSpent = monoprixRows.reduce((s, r) => s + Number(r.totalPaid), 0);
+  const amazonSpent = amazonRows.reduce((s, r) => s + Number(r.totalPaid), 0);
   const totalImmediateSaved = rows.reduce(
     (s, r) => s + Number(r.totalImmediateDiscount),
     0
@@ -402,9 +422,11 @@ export async function listReceipts(
       totalReceipts: rows.length,
       carrefourCount: carrefourRows.length,
       monoprixCount: monoprixRows.length,
+      amazonCount: amazonRows.length,
       totalSpent: Math.round(totalSpent * 100) / 100,
       carrefourSpent: Math.round(carrefourSpent * 100) / 100,
       monoprixSpent: Math.round(monoprixSpent * 100) / 100,
+      amazonSpent: Math.round(amazonSpent * 100) / 100,
       totalImmediateSaved: Math.round(totalImmediateSaved * 100) / 100,
       totalGlobalDiscount: Math.round(totalGlobalDiscount * 100) / 100,
       totalLoyaltySaved: Math.round(totalLoyaltySaved * 100) / 100,
@@ -423,6 +445,8 @@ export interface AggregatedProductHistoryEntry {
   ticketKey: string;
   storeName: string;
   purchaseDate: string;
+  rawLabel: string;
+  externalCode: string | null;
   quantity: number;
   unitPrice: number;
   totalPrice: number;
@@ -441,7 +465,9 @@ export interface AggregatedProduct {
   key: string;
   retailer: Retailer;
   rawLabel: string;
+  allRawLabels: string[];
   normalizedLabel: string;
+  externalCode: string | null;
   customName: string | null;
   monoprixPrice: number | null;
   monoprixUnit: string | null;
@@ -502,7 +528,9 @@ export async function listAggregatedProducts(
       key: string;
       retailer: Retailer;
       rawLabel: string;
+      allRawLabels: Set<string>;
       normalizedLabel: string;
+      externalCode: string | null;
       history: AggregatedProductHistoryEntry[];
     }
   >();
@@ -516,17 +544,25 @@ export async function listAggregatedProducts(
       continue;
     }
 
-    const groupKey = `${retailer}::${it.rawLabel}`;
+    const asin = it.externalCode?.trim() || null;
+    const groupKey =
+      retailer === "amazon" && asin
+        ? `amazon::asin::${asin}`
+        : `${retailer}::${it.rawLabel}`;
     let group = groups.get(groupKey);
     if (!group) {
       group = {
         key: groupKey,
         retailer,
         rawLabel: it.rawLabel,
+        allRawLabels: new Set([it.rawLabel]),
         normalizedLabel: it.normalizedLabel,
+        externalCode: asin,
         history: [],
       };
       groups.set(groupKey, group);
+    } else {
+      group.allRawLabels.add(it.rawLabel);
     }
 
     group.history.push({
@@ -535,6 +571,8 @@ export async function listAggregatedProducts(
       ticketKey: rec.ticketKey,
       storeName: rec.storeName,
       purchaseDate: rec.purchaseDate.toISOString(),
+      rawLabel: it.rawLabel,
+      externalCode: asin,
       quantity: Number(it.quantity),
       unitPrice: Number(it.unitPrice),
       totalPrice: Number(it.totalPrice),
@@ -561,9 +599,14 @@ export async function listAggregatedProducts(
   const products: AggregatedProduct[] = [];
 
   for (const group of groups.values()) {
-    const note = notesMap.get(group.rawLabel);
+    const allRawLabels = Array.from(group.allRawLabels);
+    const note =
+      notesMap.get(group.rawLabel) ??
+      allRawLabels.map((lbl) => notesMap.get(lbl)).find(Boolean);
     const searchable = stripAccents(
-      `${group.retailer} ${group.rawLabel} ${group.normalizedLabel} ${note?.customName ?? ""} ${note?.notes ?? ""}`
+      `${group.retailer} ${group.externalCode ?? ""} ${allRawLabels.join(" ")} ${
+        group.normalizedLabel
+      } ${note?.customName ?? ""} ${note?.notes ?? ""}`
     );
 
     if (
@@ -609,7 +652,9 @@ export async function listAggregatedProducts(
       key: group.key,
       retailer: group.retailer,
       rawLabel: group.rawLabel,
+      allRawLabels,
       normalizedLabel: group.normalizedLabel,
+      externalCode: group.externalCode,
       customName: note?.customName ?? null,
       monoprixPrice:
         note?.monoprixPrice !== null && note?.monoprixPrice !== undefined
