@@ -2,28 +2,39 @@ import { unzipSync } from "fflate";
 
 /**
  * Match Amazon Privacy Central order history CSV files inside an archive or upload.
+ * Supports both legacy ("Retail.OrderHistory.*.csv") and 2026 ("Your Amazon Orders/Order History.csv") layouts.
  */
 export function isAmazonOrderHistoryFileName(filePath: string): boolean {
-  return /retail\.orderhistory[^/\\]*\.csv$/i.test(filePath.trim());
+  const normalized = filePath.trim();
+  if (/retail\.orderhistory[^/\\]*\.csv$/i.test(normalized)) {
+    return true;
+  }
+  return /(?:^|[/\\])order\s*history[^/\\]*\.csv$/i.test(normalized);
 }
 
 /**
- * Match Amazon Privacy Central item-level returned orders CSV files.
- * Excludes payment-refund files (e.g. Retail.OrdersReturned.Payments.*.csv).
+ * Match Amazon Privacy Central returned-order CSV files.
+ * Supports legacy ("Retail.OrdersReturned.*.csv", excluding ".Payments.")
+ * and 2026 ("Return Requests.csv", "Refund Details.csv") layouts.
  */
 export function isAmazonOrdersReturnedFileName(filePath: string): boolean {
   const normalized = filePath.trim();
   if (/retail\.ordersreturned(?!\.payments)[^/\\]*\.csv$/i.test(normalized)) {
     return true;
   }
-  return /(?:^|[/\\])ordersreturned(?!\.payments)[^/\\]*\.csv$/i.test(
-    normalized
-  );
+  if (
+    /(?:^|[/\\])(?:ordersreturned(?!\.payments)|return\s*requests|refund\s*details)[^/\\]*\.csv$/i.test(
+      normalized
+    )
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /**
- * Extract only Retail.OrderHistory*.csv and Retail.OrdersReturned*.csv entries
- * from an Amazon GDPR .zip archive without decompressing unrelated files.
+ * Extract only Amazon Order History and Returns CSV entries
+ * from an Amazon GDPR .zip archive without decompressing media/unrelated files.
  */
 export function extractAmazonCsvEntriesFromZip(
   zipBytes: Uint8Array
