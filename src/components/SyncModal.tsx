@@ -450,11 +450,12 @@ export function SyncModal({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 text-xs">
                 <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3">
                   <div className="font-bold text-blue-900">
-                    Carrefour (Magasin)
+                    Carrefour (Magasin & Drive)
                   </div>
                   <p className="text-blue-800 mt-0.5">
-                    Tickets <code>*_ticket.pdf</code> : prix affiché, remises
-                    immédiates, cagnotte -10% Club et poids vrac.
+                    Tickets <code>*_ticket.pdf</code> et factures Drive{" "}
+                    <code>*_facture.pdf</code> : prix affiché, remises
+                    immédiates, cagnotte Club et poids vrac.
                   </p>
                 </div>
                 <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3">

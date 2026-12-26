@@ -18,6 +18,10 @@ import {
   parseReceiptPdf,
 } from "../src/lib/parser";
 import { parseCarrefourFromDocument } from "../src/lib/parser/carrefour-pdf";
+import {
+  isCarrefourDriveDocument,
+  parseCarrefourDriveFromDocument,
+} from "../src/lib/parser/carrefour-drive-pdf";
 import { parseMonoprixFromDocument } from "../src/lib/parser/monoprix-pdf";
 import { extractPackageMetrics } from "../src/lib/parser/normalize";
 import type {
@@ -359,6 +363,269 @@ function buildAmazonMultiItemPdfFixture(): ExtractedPdfDocument {
   return { pages: [{ pageNumber: 1, items, lines }], allLines: lines };
 }
 
+function makeCarrefourDriveHeader(pageNum: number, totalPages: number): {
+  items: PdfTextItem[];
+  lines: string[];
+} {
+  const items: PdfTextItem[] = [
+    { str: "CARREFOUR DRIVE", x: 23, y: 764, width: 77 },
+    { str: "1 AVENUE DU GENERAL SARRAIL", x: 23, y: 754, width: 130 },
+    { str: "75016 PARIS", x: 23, y: 745, width: 48 },
+    { str: "FRANCE", x: 23, y: 736, width: 33 },
+    { str: "TEXIER", x: 402, y: 753, width: 25 },
+    { str: "THOMAS TEXIER", x: 403, y: 628, width: 57 },
+    { str: "87 RUE GALLIENI", x: 403, y: 619, width: 58 },
+    { str: "92100 BOULOGNE BILLANCOURT", x: 403, y: 611, width: 112 },
+    { str: "Date de commande :", x: 24, y: 641, width: 78 },
+    { str: "19/12/2026", x: 105, y: 641, width: 40 },
+    { str: "Date de livraison :", x: 24, y: 628, width: 69 },
+    { str: "19/12/2026", x: 96, y: 628, width: 40 },
+    { str: "Date de facturation :", x: 24, y: 615, width: 77 },
+    { str: "19/12/2026", x: 105, y: 615, width: 40 },
+    { str: "N° de commande :", x: 200, y: 641, width: 70 },
+    { str: "759743210", x: 273, y: 641, width: 40 },
+    { str: "N° de facture :", x: 200, y: 628, width: 54 },
+    { str: "FOM3D02608319477", x: 258, y: 628, width: 77 },
+    { str: "Identifiant client :", x: 200, y: 615, width: 66 },
+    { str: "2991140", x: 269, y: 615, width: 31 },
+    {
+      str: "Carrefour Drive - SNC au capital de 40 000 Euros - ZI ROUTE DE PARIS 14120 MONDEVILLE",
+      x: 23,
+      y: 49,
+      width: 254,
+    },
+    { str: `${pageNum} / ${totalPages}`, x: 524, y: 31, width: 16 },
+  ];
+  const lines = [
+    "CARREFOUR DRIVE",
+    "Date de commande : 19/12/2026 N° de commande : 759743210",
+    "Date de livraison : 19/12/2026 N° de facture : FOM3D02608319477",
+    "Date de facturation : 19/12/2026 Identifiant client : 2991140",
+  ];
+  return { items, lines };
+}
+
+function makeDriveTableHeader(y: number): PdfTextItem[] {
+  return [
+    { str: "Code EAN13", x: 34, y, width: 48 },
+    { str: "Libellé", x: 189, y, width: 25 },
+    { str: "Qté", x: 316, y: y + 5, width: 13 },
+    { str: "Cdée", x: 313, y: y - 4, width: 20 },
+    { str: "Qté", x: 346, y: y + 10, width: 13 },
+    { str: "Livrée", x: 341, y, width: 24 },
+    { str: "TVA%", x: 372, y, width: 23 },
+    { str: "Prix Unit", x: 404, y: y + 5, width: 33 },
+    { str: "HT", x: 415, y: y - 4, width: 11 },
+    { str: "Prix Unit", x: 444, y: y + 10, width: 33 },
+    { str: "TTC", x: 452, y, width: 16 },
+    { str: "Remise TTC", x: 483, y: y + 5, width: 46 },
+    { str: "Montant", x: 537, y: y + 5, width: 31 },
+    { str: "TTC", x: 545, y: y - 4, width: 16 },
+  ];
+}
+
+function makeDriveItemRow(
+  y: number,
+  ean: string,
+  labelLines: Array<{ text: string; dy?: number }>,
+  qtyOrdered: string,
+  qtyDelivered: string,
+  vat: string,
+  unitHT: string,
+  unitTTC: string,
+  montantTTC: string
+): PdfTextItem[] {
+  const items: PdfTextItem[] = [{ str: ean, x: 22, y, width: 58 }];
+  for (const l of labelLines) {
+    items.push({ str: l.text, x: 98, y: y + (l.dy ?? 0), width: 160 });
+  }
+  items.push(
+    { str: qtyOrdered, x: 321, y, width: 4 },
+    { str: qtyDelivered, x: 351, y, width: 4 },
+    { str: vat, x: 376, y, width: 16 },
+    { str: unitHT, x: 412, y, width: 16 },
+    { str: unitTTC, x: 452, y, width: 16 },
+    { str: montantTTC, x: 545, y, width: 16 }
+  );
+  return items;
+}
+
+function buildCarrefourDriveFixture(): ExtractedPdfDocument {
+  const h1 = makeCarrefourDriveHeader(1, 5);
+  const p1Items: PdfTextItem[] = [
+    ...h1.items,
+    {
+      str: "20 articles réceptionnés conformément à votre commande",
+      x: 32,
+      y: 518,
+      width: 222,
+    },
+    ...makeDriveTableHeader(486),
+    { str: "CONFORT DE LA MAISON", x: 24, y: 364, width: 100 },
+    ...makeDriveItemRow(
+      334,
+      "9713236189234",
+      [
+        { text: "Sacs réutilisables consignés Drive", dy: 4 },
+        { text: "Nb sac(s) livré(s) 1.0 / Nb sac(s) rendu(s) 0.0", dy: -5 },
+      ],
+      "6",
+      "1",
+      "20.0",
+      "0.29",
+      "0.35",
+      "0.35"
+    ),
+    { str: "DROGUERIE", x: 24, y: 305, width: 48 },
+    ...makeDriveItemRow(
+      275,
+      "3059945007527",
+      [{ text: "Lessive liquide Laine et Soie WOOLITE" }],
+      "1",
+      "1",
+      "20.0",
+      "5.13",
+      "6.15",
+      "4.30"
+    ),
+    { str: "EPICERIE", x: 24, y: 246, width: 37 },
+    ...makeDriveItemRow(
+      216,
+      "3560071243661",
+      [
+        { text: "Soupe Velouté Poireaux Pommes de Terre Bio", dy: 4 },
+        { text: "CARREFOUR BIO", dy: -5 },
+      ],
+      "1",
+      "1",
+      "5.5",
+      "2.17",
+      "2.29",
+      "2.29"
+    ),
+  ];
+
+  const h2 = makeCarrefourDriveHeader(2, 5);
+  const p2Items: PdfTextItem[] = [
+    ...h2.items,
+    ...makeDriveTableHeader(526),
+    { str: "FRUITS ET LEGUMES", x: 24, y: 492, width: 83 },
+    ...makeDriveItemRow(
+      433,
+      "3523680490222",
+      [{ text: "Brocoli" }],
+      "1",
+      "1",
+      "5.5",
+      "1.13",
+      "1.19",
+      "1.19"
+    ),
+    {
+      str: "0 article était indisponible et n'a pas été facturé",
+      x: 32,
+      y: 188,
+      width: 180,
+    },
+    ...makeDriveTableHeader(159),
+  ];
+
+  // Page 3 duplicates the Drive bag row under the unavailable section and must be ignored
+  const h3 = makeCarrefourDriveHeader(3, 5);
+  const p3Items: PdfTextItem[] = [
+    ...h3.items,
+    ...makeDriveTableHeader(526),
+    ...makeDriveItemRow(
+      463,
+      "9713236189234",
+      [
+        { text: "Sacs réutilisables consignés Drive", dy: 4 },
+        { text: "Nb sac(s) livré(s) 1.0 / Nb sac(s) rendu(s) 0.0", dy: -5 },
+      ],
+      "6",
+      "1",
+      "20.0",
+      "0.29",
+      "0.35",
+      "0.35"
+    ),
+  ];
+
+  // Page 4 recap + two-column savings breakdown
+  const h4 = makeCarrefourDriveHeader(4, 5);
+  const p4Items: PdfTextItem[] = [
+    ...h4.items,
+    {
+      str: "Récapitulatif de votre facture - 4 articles",
+      x: 24,
+      y: 522,
+      width: 196,
+    },
+    { str: "Total des remises appliquées", x: 28, y: 233, width: 112 },
+    { str: "1.85 €", x: 235, y: 233, width: 22 },
+    { str: "Lessive liquide Laine et Soie WOOLITE", x: 29, y: 219, width: 141 },
+    { str: "1.85 €", x: 235, y: 219, width: 22 },
+    {
+      str: "Total des remises créditées sur votre cagnotte",
+      x: 303,
+      y: 233,
+      width: 177,
+    },
+    { str: "0.35 €", x: 517, y: 233, width: 22 },
+    { str: "Brocoli", x: 304, y: 222, width: 24 },
+    { str: "0.12 €", x: 518, y: 222, width: 22 },
+    {
+      str: "Soupe Velouté Poireaux Pommes de Terre Bio",
+      x: 304,
+      y: 152,
+      width: 166,
+    },
+    { str: "0.23 €", x: 518, y: 152, width: 22 },
+  ];
+  const p4Lines = [
+    ...h4.lines,
+    "Récapitulatif de votre facture - 4 articles",
+    "Total panier TTC (avant remises) 9.98 €",
+    "Total TTC remise immédiate 1.85 €",
+    "Code Promo - Remise 0.00 €",
+    "Remboursement sac(s) consigné(s) 0 €",
+    "Frais de livraison 0.00 €",
+    "Montant Net payé (en euros) 8.13 €",
+    "Code Promo - Cagnotte 0.00 €",
+    "Payé par",
+    "Fidélité 3.27 €",
+    "Carte Bancaire 4.86 €",
+    "Total 8.13 €",
+  ];
+
+  // Page 5 orphan repeat of "Total des remises appliquées"
+  const h5 = makeCarrefourDriveHeader(5, 5);
+  const p5Items: PdfTextItem[] = [
+    ...h5.items,
+    { str: "Total des remises appliquées", x: 28, y: 233, width: 112 },
+    { str: "1.85 €", x: 235, y: 233, width: 22 },
+  ];
+
+  const allLines = [
+    ...h1.lines,
+    "Code EAN13 Libellé",
+    ...h2.lines,
+    ...h3.lines,
+    ...p4Lines,
+    ...h5.lines,
+  ];
+  return {
+    pages: [
+      { pageNumber: 1, items: p1Items, lines: h1.lines },
+      { pageNumber: 2, items: p2Items, lines: h2.lines },
+      { pageNumber: 3, items: p3Items, lines: h3.lines },
+      { pageNumber: 4, items: p4Items, lines: p4Lines },
+      { pageNumber: 5, items: p5Items, lines: h5.lines },
+    ],
+    allLines,
+  };
+}
+
 async function main() {
   console.log("1. Testing Carrefour & Monoprix PDF parsers with deterministic fixtures...");
 
@@ -425,6 +692,87 @@ async function main() {
   assert.ok(!mono.rawText.includes("Carol texier"), "Customer name must be masked");
   assert.ok(!mono.rawText.includes("87 Rue Gallieni"), "Address must be masked");
   console.log("  OK Monoprix parser verified");
+
+  console.log("1b. Testing Carrefour Drive PDF parser (fixture & real file)...");
+  const driveDoc = buildCarrefourDriveFixture();
+  assert.equal(isCarrefourDriveDocument(driveDoc.allLines.join("\n")), true);
+  const drive = parseCarrefourDriveFromDocument(
+    driveDoc,
+    "759743210_facture_fixture.pdf"
+  );
+  assert.equal(drive.retailer, "carrefour");
+  assert.equal(drive.externalId, "carrefour-drive-FOM3D02608319477");
+  assert.equal(drive.ticketKey, "759743210");
+  assert.equal(drive.storeName, "CARREFOUR DRIVE 75016 PARIS");
+  assert.equal(drive.items.length, 4);
+  assert.equal(drive.totalBeforeDiscount, 9.98);
+  assert.equal(drive.totalImmediateDiscount, 1.85);
+  assert.equal(drive.totalPaid, 8.13);
+  assert.equal(drive.loyaltyCredited, 0.35);
+  assert.equal(drive.paymentMethod, "Fidélité 3.27 € · Carte Bancaire 4.86 €");
+  const driveBag = drive.items.find((i) => i.externalCode === "9713236189234");
+  assert.ok(driveBag);
+  assert.equal(driveBag.rawLabel, "Sacs réutilisables consignés Drive");
+  assert.equal(driveBag.quantity, 1);
+  const driveWoolite = drive.items.find((i) => i.externalCode === "3059945007527");
+  assert.ok(driveWoolite);
+  assert.equal(driveWoolite.immediateDiscount, 1.85);
+  assert.equal(driveWoolite.netUnitPrice, 4.3);
+  const driveSoupe = drive.items.find((i) => i.externalCode === "3560071243661");
+  assert.ok(driveSoupe);
+  assert.equal(
+    driveSoupe.rawLabel,
+    "Soupe Velouté Poireaux Pommes de Terre Bio CARREFOUR BIO"
+  );
+  assert.equal(driveSoupe.loyaltyDiscount, 0.23);
+  assert.equal(driveSoupe.netUnitPrice, 2.06);
+  assert.ok(!drive.rawText.includes("TEXIER"), "Customer name must not be stored");
+  assert.ok(!drive.rawText.includes("GALLIENI"), "Address must not be stored");
+  assert.ok(!drive.rawText.includes("2991140"), "Client ID must not be stored");
+
+  const realDrivePath = path.resolve(process.cwd(), "..", "759743210_facture.pdf");
+  if (fs.existsSync(realDrivePath)) {
+    const realDriveBuf = fs.readFileSync(realDrivePath);
+    const realDrive = await parseReceiptPdf(
+      realDriveBuf,
+      "759743210_facture.pdf"
+    );
+    assert.equal(realDrive.retailer, "carrefour");
+    assert.equal(realDrive.externalId, "carrefour-drive-FOM3D02608319477");
+    assert.equal(realDrive.ticketKey, "759743210");
+    assert.equal(realDrive.storeName, "CARREFOUR DRIVE 75016 PARIS");
+    assert.equal(realDrive.items.length, 13);
+    assert.equal(
+      realDrive.items.reduce((s, it) => s + it.quantity, 0),
+      20
+    );
+    assert.equal(realDrive.totalBeforeDiscount, 47.5);
+    assert.equal(realDrive.totalImmediateDiscount, 1.85);
+    assert.equal(realDrive.totalPaid, 45.65);
+    assert.equal(realDrive.loyaltyCredited, 2.17);
+    const sumLoyalty =
+      Math.round(
+        realDrive.items.reduce((s, it) => s + it.loyaltyDiscount, 0) * 100
+      ) / 100;
+    assert.equal(sumLoyalty, 2.17);
+    const realWoolite = realDrive.items.find(
+      (i) => i.externalCode === "3059945007527"
+    );
+    assert.ok(realWoolite);
+    assert.equal(realWoolite.immediateDiscount, 1.85);
+    assert.equal(realWoolite.netUnitPrice, 4.3);
+    const realBag = realDrive.items.find(
+      (i) => i.externalCode === "9713236189234"
+    );
+    assert.ok(realBag);
+    assert.equal(realBag.rawLabel, "Sacs réutilisables consignés Drive");
+    assert.equal(realBag.quantity, 1);
+    assert.ok(!realDrive.rawText.includes("TEXIER"));
+    assert.ok(!realDrive.rawText.includes("GALLIENI"));
+    assert.ok(!realDrive.rawText.includes("2991140"));
+    console.log("  OK real ../759743210_facture.pdf auto-detected & parsed cleanly");
+  }
+  console.log("  OK Carrefour Drive parser verified");
 
   console.log("2. Testing Amazon pack extraction & GDPR ZIP/CSV parser...");
   const pkgLot = extractPackageMetrics("Lot de 6 x 250g Café Moulu (1,5 kg)", 1);
